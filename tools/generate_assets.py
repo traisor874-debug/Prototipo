@@ -204,3 +204,5 @@ if __name__ == "__main__":
     main()
 
 # Generator revision: trigger first GitHub Actions asset build.
+
+# Build trigger after adding SciPy dependency.
