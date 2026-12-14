@@ -3,14 +3,14 @@ extends Node3D
 const FRAME_SCENE: PackedScene = preload("res://assets/models/marco_metalico.glb")
 const COIN_SCENE: PackedScene = preload("res://assets/models/moneda_corona.glb")
 
-# The straight lower crossbeam occupies only the central ~54% of the frame.
-# The spring assembly is scaled to that measured span, not to the full cage.
+# The pad is seated directly on the TOP edge of the lower straight crossbeam.
+# Its footprint is limited to that beam; the upper face starts at the beam's top line.
 const FRAME_HALF_WIDTH := 0.545
 const BASE_BEAM_HALF_WIDTH := 0.292
 const PAD_SOURCE_HALF_WIDTH := 0.980
 const PAD_SCALE_X := BASE_BEAM_HALF_WIDTH / PAD_SOURCE_HALF_WIDTH
 const PAD_SCALE := Vector3(PAD_SCALE_X, 0.40, 0.40)
-const PAD_TOP_Y := -0.505
+const PAD_TOP_Y := -0.475
 const PAD_SOURCE_TOP := 0.169
 const PAD_CENTER_Y := PAD_TOP_Y - PAD_SOURCE_TOP * PAD_SCALE.y
 const PAD_WIDTH := BASE_BEAM_HALF_WIDTH * 2.0
@@ -121,10 +121,10 @@ func _build_world() -> void:
     pad_visual.scale = PAD_SCALE
     add_child(pad_visual)
 
-    # A single, narrow collision surface follows the upper face of the pad.
+    # The contact plane is exactly flush with the pad's upper edge: no visible or physical gap.
     _add_static_box("SuperficieFisicaPad",
-        Vector3(0.0, PAD_TOP_Y - 0.012, 0.20),
-        Vector3(PAD_WIDTH, 0.024, 0.20), 0.0, 0.32)
+        Vector3(0.0, PAD_TOP_Y - 0.010, 0.20),
+        Vector3(PAD_WIDTH, 0.020, 0.20), 0.0, 0.32)
 
     # Side guides stop the coin leaving the open U-shaped play area.
     _add_static_box("ColisionParedIzquierda",
