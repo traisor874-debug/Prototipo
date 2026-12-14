@@ -1,15 +1,22 @@
 config_version=5
+
 [application]
 config/name="Bounce Coins"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
 [display]
 window/size/viewport_width=720
 window/size/viewport_height=1280
 window/stretch/mode="canvas_items"
 window/handheld/orientation=1
+
+[physics]
+3d/default_gravity=2.65
+3d/physics_engine="Jolt Physics"
+
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.035, 0.045, 0.075, 1)
+environment/defaults/default_clear_color=Color(0.03, 0.04, 0.06, 1)
 textures/vram_compression/import_etc2_astc=true
