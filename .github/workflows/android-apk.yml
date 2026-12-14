@@ -55,11 +55,17 @@ jobs:
       - name: Validate project
         run: godot --headless --editor --path . --quit --verbose
       - name: Export Android APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/.android/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
+          set -o pipefail
           mkdir -p build
-          godot --headless --editor --path . --quit --export-debug "Android" build/BounceCoins.apk --verbose 2>&1 | tee /tmp/android-export.log
+          godot --headless --path . --export-debug "Android" build/BounceCoins.apk --verbose 2>&1 | tee /tmp/android-export.log
           test -s build/BounceCoins.apk
-          test -s build/BounceCoins.apk
+          file build/BounceCoins.apk
+          unzip -t build/BounceCoins.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
