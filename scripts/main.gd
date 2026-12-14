@@ -9,7 +9,11 @@ const COIN_RADIUS := 0.948 * COIN_SCALE * 0.5
 const COIN_THICKNESS := 0.162 * COIN_SCALE
 
 # Fixed bounce: same vertical speed on every pad contact, never accumulated.
-const PAD_BOUNCE_SPEED := 1.48
+const PAD_BOUNCE_MIN_HEIGHT_RATIO := 0.42
+const PAD_BOUNCE_MAX_HEIGHT_RATIO := 0.85
+const ARENA_HEIGHT := 2.25
+const GRAVITY := 9.8
+const PAD_WIDTH_RATIO := 0.98
 const MAX_SIDE_SPEED := 0.18
 const MAX_SPIN_SPEED := 7.0
 const ARENA_Z := 0.20
@@ -26,8 +30,10 @@ var beam_top_y := -0.475
 var beam_center_x := 0.0
 var beam_width := 0.584
 var pad_top_y := -0.30
+var bounce_rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
+    bounce_rng.randomize()
     _build_world()
     _build_hud()
     _build_coin()
@@ -41,7 +47,7 @@ func _physics_process(_delta: float) -> void:
     # between contacts and is reset to one fixed value on every landing.
     v.x = clampf(v.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
     v.z = clampf(v.z, -0.10, 0.10)
-    v.y = clampf(v.y, -2.6, PAD_BOUNCE_SPEED)
+    v.y = clampf(v.y, -3.8, sqrt(2.0 * GRAVITY * ARENA_HEIGHT * PAD_BOUNCE_MAX_HEIGHT_RATIO))
     coin_body.linear_velocity = v
 
     var w := coin_body.angular_velocity
@@ -98,7 +104,7 @@ func _build_world() -> void:
     # The collision top is calculated from the actual pad mesh bounds, not a guessed offset.
     pad_surface = _add_static_box("SuperficieFisicaPad",
         Vector3(beam_center_x, pad_top_y - 0.010, ARENA_Z),
-        Vector3(beam_width * 0.94, 0.020, 0.22), 0.0, 0.28)
+        Vector3(beam_width * PAD_WIDTH_RATIO, 0.020, 0.22), 0.0, 0.28)
 
     _build_containment()
 
@@ -135,13 +141,14 @@ func _fit_pad_to_beam() -> void:
         pad_top_y = beam_top_y + 0.11
         return
 
-    var desired_width := beam_width * 0.92
+    var desired_width := beam_width * PAD_WIDTH_RATIO
     var sx := desired_width / pad_bounds.size.x
     var sy := minf(0.15 / pad_bounds.size.y, 0.40)
     var sz := 0.40
     pad_visual.scale = Vector3(sx, sy, sz)
 
-    # Bottom of the visible pad mesh is flush with the actual top of the beam.
+    # The pad spans only the measured upper horizontal edge of the lower beam.
+    # Its lower mesh edge is flush with the beam top; no side rails are included.
     var pad_bottom_local := pad_bounds.position.y
     var pad_top_local := pad_bounds.position.y + pad_bounds.size.y
     var center_x_local := pad_bounds.position.x + pad_bounds.size.x * 0.5
@@ -256,7 +263,10 @@ func _on_coin_body_entered(body: Node) -> void:
         bounce_total += 1
         status_label.text = "REBOTES  ·  %d" % bounce_total
         var velocity := coin_body.linear_velocity
-        velocity.y = PAD_BOUNCE_SPEED
+        # Vary each bounce apex while keeping it below 85% of cage height.
+        var height_ratio := bounce_rng.randf_range(PAD_BOUNCE_MIN_HEIGHT_RATIO, PAD_BOUNCE_MAX_HEIGHT_RATIO)
+        var target_height := ARENA_HEIGHT * height_ratio
+        velocity.y = sqrt(2.0 * GRAVITY * target_height)
         velocity.x = clampf(velocity.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
         velocity.z = clampf(velocity.z, -0.06, 0.06)
         coin_body.linear_velocity = velocity
