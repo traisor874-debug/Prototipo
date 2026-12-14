@@ -4,84 +4,48 @@ const FRAME_SCENE: PackedScene = preload("res://assets/models/marco_metalico.glb
 const COIN_SCENE: PackedScene = preload("res://assets/models/moneda_corona.glb")
 const SPRING_SCENE: PackedScene = preload("res://assets/models/plataforma_resortes.glb")
 
-# Model dimensions measured from the supplied GLB files.
-const FRAME_HALF_WIDTH := 0.545
-const FRAME_BOTTOM := -0.632
+# Dimensions measured from the supplied GLB meshes.
+const FRAME_HALF_WIDTH := 0.5455
 const PAD_SOURCE_HALF_WIDTH := 0.980
-const PAD_SCALE_X := (FRAME_HALF_WIDTH * 2.0) / (PAD_SOURCE_HALF_WIDTH * 2.0)
+const PAD_SCALE_X := FRAME_HALF_WIDTH / PAD_SOURCE_HALF_WIDTH
 const PAD_SCALE := Vector3(PAD_SCALE_X, 0.48, 0.48)
-const PAD_CENTER_Y := -0.485
-const PAD_TOP_Y := PAD_CENTER_Y + (0.169 * PAD_SCALE.y)
+const PAD_TOP_Y := -0.505
+const PAD_TOP_LOCAL := 0.169
+const PAD_CENTER_Y := PAD_TOP_Y - PAD_TOP_LOCAL * PAD_SCALE.y
 const COIN_SCALE := 0.085
 const COIN_RADIUS := 0.948 * COIN_SCALE * 0.5
-const WALL_LIMIT := FRAME_HALF_WIDTH - COIN_RADIUS - 0.045
-const GRAVITY := 2.55
-const BOUNCE_SPEED := 1.72
-const HORIZONTAL_DAMPING := 0.985
-const SPIN_DAMPING := 0.997
+const COIN_THICKNESS := 0.162 * COIN_SCALE
+const START_POSITION := Vector3(-0.12, 0.35, 0.19)
 
-var coin: Node3D
+var coin_body: RigidBody3D
 var spring: Node3D
-var coin_velocity := Vector2.ZERO
-var spin_angle := 0.0
-var spin_velocity := 0.0
-var wobble_angle := 0.0
-var wobble_velocity := 0.0
-var spring_compression := 0.0
 var bounce_total := 0
+var was_touching_pad := false
 var status_label: Label
-var coin_home := Vector3(0.0, 0.37, 0.18)
+var spring_home := Vector3(0.0, PAD_CENTER_Y, 0.20)
 
 func _ready() -> void:
     _build_world()
     _build_hud()
+    _build_coin()
     _reset_coin()
 
-func _physics_process(delta: float) -> void:
-    if not is_instance_valid(coin):
+func _physics_process(_delta: float) -> void:
+    if not is_instance_valid(coin_body):
         return
-
-    # 2D flight inside the 3D model: gravity, lateral drift and wall impacts.
-    coin_velocity.y -= GRAVITY * delta
-    coin.position.x += coin_velocity.x * delta
-    coin.position.y += coin_velocity.y * delta
-
-    if coin.position.x < -WALL_LIMIT:
-        coin.position.x = -WALL_LIMIT
-        coin_velocity.x = absf(coin_velocity.x) * 0.82
-        spin_velocity += 1.8
-        wobble_velocity += 0.7
-    elif coin.position.x > WALL_LIMIT:
-        coin.position.x = WALL_LIMIT
-        coin_velocity.x = -absf(coin_velocity.x) * 0.82
-        spin_velocity -= 1.8
-        wobble_velocity -= 0.7
-
-    if coin.position.y <= PAD_TOP_Y + COIN_RADIUS and coin_velocity.y < 0.0:
-        coin.position.y = PAD_TOP_Y + COIN_RADIUS
-        coin_velocity.y = BOUNCE_SPEED
-        # A real-looking bounce is not a vertical loop: each impact changes drift and spin.
-        var impact_side := signf(coin.position.x)
-        if absf(coin.position.x) < 0.10:
-            impact_side = 1.0 if randf() > 0.5 else -1.0
-        coin_velocity.x = clampf(coin_velocity.x + randf_range(-0.42, 0.42) + impact_side * randf_range(-0.12, 0.12), -0.78, 0.78)
-        spin_velocity += randf_range(5.0, 8.5) * (1.0 if randf() > 0.5 else -1.0)
-        wobble_velocity += randf_range(-1.6, 1.6)
-        spring_compression = 0.12
+    var touching_pad := false
+    for index in range(coin_body.get_contact_count()):
+        var collider := coin_body.get_colliding_bodies()[index]
+        if collider.name == "SuperficieFisicaPad":
+            touching_pad = true
+            break
+    if touching_pad and not was_touching_pad:
         bounce_total += 1
         status_label.text = "REBOTES  ·  %d" % bounce_total
-
-    # Flip the coin around its horizontal axis; add a small independent wobble.
-    spin_velocity *= SPIN_DAMPING
-    wobble_velocity *= 0.992
-    spin_angle += spin_velocity * delta
-    wobble_angle += wobble_velocity * delta
-    coin.rotation = Vector3(spin_angle, sin(wobble_angle) * 0.16, sin(wobble_angle * 0.55) * 0.08)
-    coin_velocity.x *= HORIZONTAL_DAMPING
-
-    spring_compression = move_toward(spring_compression, 0.0, delta * 0.9)
-    spring.scale = Vector3(PAD_SCALE.x, PAD_SCALE.y * (1.0 - spring_compression), PAD_SCALE.z)
-    spring.position.y = PAD_CENTER_Y - spring_compression * 0.035
+        spring.scale.y = PAD_SCALE.y * 0.86
+    else:
+        spring.scale.y = move_toward(spring.scale.y, PAD_SCALE.y, 0.012)
+    was_touching_pad = touching_pad
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
@@ -116,24 +80,67 @@ func _build_world() -> void:
 
     var frame := FRAME_SCENE.instantiate() as Node3D
     frame.name = "MarcoMetalicoReal"
-    frame.position = Vector3.ZERO
     add_child(frame)
 
     spring = SPRING_SCENE.instantiate() as Node3D
-    spring.name = "PlataformaResortesAjustada"
-    spring.position = Vector3(0.0, PAD_CENTER_Y, 0.20)
+    spring.name = "PadAlineadoConTravesano"
+    spring.position = spring_home
     spring.scale = PAD_SCALE
     add_child(spring)
 
-    coin = COIN_SCENE.instantiate() as Node3D
-    coin.name = "MonedaCoronaPequena"
-    coin.scale = Vector3.ONE * COIN_SCALE
-    add_child(coin)
+    _add_static_box("SuperficieFisicaPad", Vector3(0.0, PAD_TOP_Y - 0.018, 0.20),
+        Vector3(FRAME_HALF_WIDTH * 1.82, 0.035, 0.24), 0.72, 0.12)
+    _add_static_box("ColisionParedIzquierda", Vector3(-0.515, 0.02, 0.20),
+        Vector3(0.045, 1.08, 0.20), 0.48, 0.10)
+    _add_static_box("ColisionParedDerecha", Vector3(0.515, 0.02, 0.20),
+        Vector3(0.045, 1.08, 0.20), 0.48, 0.10)
+
+func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> void:
+    var body := StaticBody3D.new()
+    body.name = node_name
+    body.position = at
+    var shape_node := CollisionShape3D.new()
+    var shape := BoxShape3D.new()
+    shape.size = dimensions
+    shape_node.shape = shape
+    body.add_child(shape_node)
+    var material := PhysicsMaterial.new()
+    material.bounce = bounce
+    material.friction = friction
+    body.physics_material_override = material
+    add_child(body)
+
+func _build_coin() -> void:
+    coin_body = RigidBody3D.new()
+    coin_body.name = "MonedaFisica"
+    coin_body.mass = 0.012
+    coin_body.gravity_scale = 1.0
+    coin_body.linear_damp = 0.035
+    coin_body.angular_damp = 0.025
+    coin_body.can_sleep = false
+    coin_body.continuous_cd = true
+    var coin_material := PhysicsMaterial.new()
+    coin_material.bounce = 0.56
+    coin_material.friction = 0.24
+    coin_body.physics_material_override = coin_material
+    add_child(coin_body)
+
+    var collision := CollisionShape3D.new()
+    var cylinder := CylinderShape3D.new()
+    cylinder.radius = COIN_RADIUS
+    cylinder.height = COIN_THICKNESS
+    collision.shape = cylinder
+    collision.rotation_degrees.x = 90.0
+    coin_body.add_child(collision)
+
+    var visual := COIN_SCENE.instantiate() as Node3D
+    visual.name = "ModeloMonedaCorona"
+    visual.scale = Vector3.ONE * COIN_SCALE
+    coin_body.add_child(visual)
 
 func _build_hud() -> void:
     var layer := CanvasLayer.new()
     add_child(layer)
-
     var title := Label.new()
     title.text = "BOUNCE COINS"
     title.position = Vector2(0.0, 28.0)
@@ -142,9 +149,8 @@ func _build_hud() -> void:
     title.add_theme_font_size_override("font_size", 30)
     title.add_theme_color_override("font_color", Color(1.0, 0.72, 0.30))
     layer.add_child(title)
-
     status_label = Label.new()
-    status_label.text = "MONEDA 3D  ·  FÍSICA DE REBOTE"
+    status_label.text = "MONEDA 3D  ·  FÍSICA RÍGIDA"
     status_label.position = Vector2(20.0, 82.0)
     status_label.size = Vector2(680.0, 30.0)
     status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -153,9 +159,7 @@ func _build_hud() -> void:
     layer.add_child(status_label)
 
 func _reset_coin() -> void:
-    coin.position = coin_home
-    coin_velocity = Vector2(0.18, 0.0)
-    spin_angle = 0.0
-    spin_velocity = 2.0
-    wobble_angle = 0.0
-    wobble_velocity = 0.0
+    coin_body.global_position = START_POSITION
+    coin_body.linear_velocity = Vector3(0.42, -0.05, 0.0)
+    coin_body.angular_velocity = Vector3(5.2, 3.4, 2.1)
+    coin_body.sleeping = false
