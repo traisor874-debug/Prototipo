@@ -164,7 +164,6 @@ func _build_coin() -> void:
     coin_body.contact_monitor = true
     coin_body.max_contacts_reported = 8
     coin_body.continuous_cd = true
-    coin_body.max_linear_velocity = 3.0
 
     var coin_material := PhysicsMaterial.new()
     coin_material.bounce = 0.0
