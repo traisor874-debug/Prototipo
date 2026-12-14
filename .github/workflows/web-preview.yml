@@ -35,9 +35,19 @@ jobs:
           cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
 
       - name: Import and validate project
+        shell: bash
         run: |
-          godot --headless --editor --path . --quit --verbose
-          godot --headless --path . --quit-after 5
+          set -o pipefail
+          godot --headless --editor --path . --quit --verbose 2>&1 | tee /tmp/godot-import.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot-import.log; then
+            echo "Godot script validation failed; refusing to publish a broken preview."
+            exit 1
+          fi
+          godot --headless --path . --quit-after 5 2>&1 | tee /tmp/godot-run.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot-run.log; then
+            echo "Godot runtime validation failed; refusing to publish a broken preview."
+            exit 1
+          fi
 
       - name: Export browser preview
         run: |
