@@ -52,7 +52,7 @@ var combo_label: Label
 var level_label: Label
 var message_label: Label
 var upgrade_button: Button
-var spawn_button: Button
+var coin_upgrade_button: Button
 var coin_cost := 10.0
 var upgrade_cost := 25.0
 var auto_save_clock := 0.0
@@ -210,8 +210,8 @@ func _build_hud() -> void:
 
     upgrade_button = _make_button(root, "MEJORAR RESORTE  ·  25", -112.0, Color("#f59e35"))
     upgrade_button.pressed.connect(_buy_upgrade)
-    spawn_button = _make_button(root, "LANZAR OTRA MONEDA  ·  10", -58.0, Color("#6f82bd"))
-    spawn_button.pressed.connect(_buy_coin)
+    coin_upgrade_button = _make_button(root, "MEJORAR MONEDA  ·  10", -58.0, Color("#6f82bd"))
+    coin_upgrade_button.pressed.connect(_buy_coin_upgrade)
 
     var hint := Label.new()
     hint.text = "Toca la arena para dar impulso lateral"
@@ -284,14 +284,15 @@ func _buy_upgrade() -> void:
     _refresh_hud()
     _save_progress()
 
-func _buy_coin() -> void:
+func _buy_coin_upgrade() -> void:
     if coins < coin_cost:
         message_label.text = "Te faltan %.0f monedas" % (coin_cost - coins)
         return
     coins -= coin_cost
-    coin_cost = ceilf(coin_cost * 1.35)
-    _reset_coin()
-    message_label.text = "¡Moneda nueva lanzada!"
+    coin_level += 1
+    coin_value *= 1.35
+    coin_cost = ceilf(coin_cost * 1.55)
+    message_label.text = "Moneda mejorada · valor x%.2f" % coin_value
     _refresh_hud()
     _save_progress()
 
@@ -303,7 +304,7 @@ func _refresh_hud() -> void:
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
     level_label.text = "PAD NIVEL %d  ·  MONEDA NIVEL %d" % [pad_level, coin_level]
     upgrade_button.text = "MEJORAR RESORTE  ·  %.0f" % upgrade_cost
-    spawn_button.text = "LANZAR OTRA MONEDA  ·  %.0f" % coin_cost
+    coin_upgrade_button.text = "MEJORAR MONEDA  ·  %.0f" % coin_cost
 
 func _save_progress() -> void:
     var cfg := ConfigFile.new()
