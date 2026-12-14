@@ -118,6 +118,8 @@ func _build_coin() -> void:
     coin_body.linear_damp = 0.035
     coin_body.angular_damp = 0.025
     coin_body.can_sleep = false
+    coin_body.contact_monitor = true
+    coin_body.max_contacts_reported = 8
     coin_body.continuous_cd = true
     var coin_material := PhysicsMaterial.new()
     coin_material.bounce = 0.56
