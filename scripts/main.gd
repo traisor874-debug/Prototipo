@@ -4,44 +4,84 @@ const FRAME_SCENE: PackedScene = preload("res://assets/models/marco_metalico.glb
 const COIN_SCENE: PackedScene = preload("res://assets/models/moneda_corona.glb")
 const SPRING_SCENE: PackedScene = preload("res://assets/models/plataforma_resortes.glb")
 
-const COIN_START := Vector3(0.0, 0.43, 0.18)
-const COIN_CONTACT_Y := -0.292
-const GRAVITY := 2.4
-const BOUNCE_SPEED := 1.62
+# Model dimensions measured from the supplied GLB files.
+const FRAME_HALF_WIDTH := 0.545
+const FRAME_BOTTOM := -0.632
+const PAD_SOURCE_HALF_WIDTH := 0.980
+const PAD_SCALE_X := (FRAME_HALF_WIDTH * 2.0) / (PAD_SOURCE_HALF_WIDTH * 2.0)
+const PAD_SCALE := Vector3(PAD_SCALE_X, 0.48, 0.48)
+const PAD_CENTER_Y := -0.485
+const PAD_TOP_Y := PAD_CENTER_Y + (0.169 * PAD_SCALE.y)
+const COIN_SCALE := 0.085
+const COIN_RADIUS := 0.948 * COIN_SCALE * 0.5
+const WALL_LIMIT := FRAME_HALF_WIDTH - COIN_RADIUS - 0.045
+const GRAVITY := 2.55
+const BOUNCE_SPEED := 1.72
+const HORIZONTAL_DAMPING := 0.985
+const SPIN_DAMPING := 0.997
 
 var coin: Node3D
 var spring: Node3D
-var coin_velocity := 0.0
+var coin_velocity := Vector2.ZERO
+var spin_angle := 0.0
+var spin_velocity := 0.0
+var wobble_angle := 0.0
+var wobble_velocity := 0.0
 var spring_compression := 0.0
-var spring_rest_scale := Vector3(0.48, 0.48, 0.48)
 var bounce_total := 0
 var status_label: Label
+var coin_home := Vector3(0.0, 0.37, 0.18)
 
 func _ready() -> void:
     _build_world()
     _build_hud()
     _reset_coin()
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
     if not is_instance_valid(coin):
         return
 
-    coin_velocity -= GRAVITY * delta
-    coin.position.y += coin_velocity * delta
+    # 2D flight inside the 3D model: gravity, lateral drift and wall impacts.
+    coin_velocity.y -= GRAVITY * delta
+    coin.position.x += coin_velocity.x * delta
+    coin.position.y += coin_velocity.y * delta
 
-    if coin.position.y <= COIN_CONTACT_Y and coin_velocity < 0.0:
-        coin.position.y = COIN_CONTACT_Y
-        coin_velocity = BOUNCE_SPEED
+    if coin.position.x < -WALL_LIMIT:
+        coin.position.x = -WALL_LIMIT
+        coin_velocity.x = absf(coin_velocity.x) * 0.82
+        spin_velocity += 1.8
+        wobble_velocity += 0.7
+    elif coin.position.x > WALL_LIMIT:
+        coin.position.x = WALL_LIMIT
+        coin_velocity.x = -absf(coin_velocity.x) * 0.82
+        spin_velocity -= 1.8
+        wobble_velocity -= 0.7
+
+    if coin.position.y <= PAD_TOP_Y + COIN_RADIUS and coin_velocity.y < 0.0:
+        coin.position.y = PAD_TOP_Y + COIN_RADIUS
+        coin_velocity.y = BOUNCE_SPEED
+        # A real-looking bounce is not a vertical loop: each impact changes drift and spin.
+        var impact_side := signf(coin.position.x)
+        if absf(coin.position.x) < 0.10:
+            impact_side = 1.0 if randf() > 0.5 else -1.0
+        coin_velocity.x = clampf(coin_velocity.x + randf_range(-0.42, 0.42) + impact_side * randf_range(-0.12, 0.12), -0.78, 0.78)
+        spin_velocity += randf_range(5.0, 8.5) * (1.0 if randf() > 0.5 else -1.0)
+        wobble_velocity += randf_range(-1.6, 1.6)
+        spring_compression = 0.12
         bounce_total += 1
-        spring_compression = 0.16
-        status_label.text = "REBOTES DE PRUEBA  ·  %d" % bounce_total
+        status_label.text = "REBOTES  ·  %d" % bounce_total
 
-    spring_compression = move_toward(spring_compression, 0.0, delta * 1.7)
-    spring.scale = Vector3(
-        spring_rest_scale.x,
-        spring_rest_scale.y * (1.0 - spring_compression),
-        spring_rest_scale.z
-    )
+    # Flip the coin around its horizontal axis; add a small independent wobble.
+    spin_velocity *= SPIN_DAMPING
+    wobble_velocity *= 0.992
+    spin_angle += spin_velocity * delta
+    wobble_angle += wobble_velocity * delta
+    coin.rotation = Vector3(spin_angle, sin(wobble_angle) * 0.16, sin(wobble_angle * 0.55) * 0.08)
+    coin_velocity.x *= HORIZONTAL_DAMPING
+
+    spring_compression = move_toward(spring_compression, 0.0, delta * 0.9)
+    spring.scale = Vector3(PAD_SCALE.x, PAD_SCALE.y * (1.0 - spring_compression), PAD_SCALE.z)
+    spring.position.y = PAD_CENTER_Y - spring_compression * 0.035
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
@@ -80,15 +120,14 @@ func _build_world() -> void:
     add_child(frame)
 
     spring = SPRING_SCENE.instantiate() as Node3D
-    spring.name = "PlataformaResortesReal"
-    spring.position = Vector3(0.0, -0.48, 0.20)
-    spring_rest_scale = Vector3(0.48, 0.48, 0.48)
-    spring.scale = spring_rest_scale
+    spring.name = "PlataformaResortesAjustada"
+    spring.position = Vector3(0.0, PAD_CENTER_Y, 0.20)
+    spring.scale = PAD_SCALE
     add_child(spring)
 
     coin = COIN_SCENE.instantiate() as Node3D
-    coin.name = "MonedaCoronaReal"
-    coin.scale = Vector3.ONE * 0.22
+    coin.name = "MonedaCoronaPequena"
+    coin.scale = Vector3.ONE * COIN_SCALE
     add_child(coin)
 
 func _build_hud() -> void:
@@ -105,7 +144,7 @@ func _build_hud() -> void:
     layer.add_child(title)
 
     status_label = Label.new()
-    status_label.text = "MODELOS 3D ORIGINALES  ·  LISTOS"
+    status_label.text = "MONEDA 3D  ·  FÍSICA DE REBOTE"
     status_label.position = Vector2(20.0, 82.0)
     status_label.size = Vector2(680.0, 30.0)
     status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -114,5 +153,9 @@ func _build_hud() -> void:
     layer.add_child(status_label)
 
 func _reset_coin() -> void:
-    coin.position = COIN_START
-    coin_velocity = 0.0
+    coin.position = coin_home
+    coin_velocity = Vector2(0.18, 0.0)
+    spin_angle = 0.0
+    spin_velocity = 2.0
+    wobble_angle = 0.0
+    wobble_velocity = 0.0
