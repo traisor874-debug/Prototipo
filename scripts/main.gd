@@ -46,7 +46,7 @@ func _physics_process(_delta: float) -> void:
     # Clamp only horizontal/depth drift. Vertical motion remains gravity-driven
     # between contacts and is reset to one fixed value on every landing.
     v.x = clampf(v.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
-    v.z = clampf(v.z, -0.10, 0.10)
+    v.z = clampf(v.z, -0.08, 0.08)
     v.y = clampf(v.y, -3.8, sqrt(2.0 * GRAVITY * ARENA_HEIGHT * PAD_BOUNCE_MAX_HEIGHT_RATIO))
     coin_body.linear_velocity = v
 
@@ -56,8 +56,11 @@ func _physics_process(_delta: float) -> void:
 
     # Recovery guard: if a collision is ever missed, return the coin to the
     # play area instead of allowing it to disappear below or behind the cage.
-    if coin_body.global_position.y < beam_top_y - 0.62 or absf(coin_body.global_position.x - beam_center_x) > FRAME_HALF_WIDTH + 0.10 or coin_body.global_position.z < DEPTH_MIN or coin_body.global_position.z > DEPTH_MAX:
+    if coin_body.global_position.y < beam_top_y - 0.62:
         _reset_coin()
+    else:
+        coin_body.global_position.x = clampf(coin_body.global_position.x, beam_center_x - FRAME_HALF_WIDTH + COIN_RADIUS, beam_center_x + FRAME_HALF_WIDTH - COIN_RADIUS)
+        coin_body.global_position.z = clampf(coin_body.global_position.z, ARENA_Z - 0.12, ARENA_Z + 0.12)
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
@@ -173,42 +176,23 @@ func _combined_mesh_bounds(root: Node3D, relative_to: Node3D) -> AABB:
     return result
 
 func _build_containment() -> void:
-    # Continuous invisible enclosure matching the inside of the U-shaped frame.
-    # The front panel is on the camera side; it prevents the coin passing
-    # through the open visual face while remaining completely invisible.
-    var enclosure_width := maxf(beam_width * 1.95, 1.08)
-    var enclosure_height := 2.25
-    var enclosure_center_y := beam_top_y + enclosure_height * 0.50
-    var side_x := enclosure_width * 0.50 - 0.025
-    var wall_depth := 0.035
-    var front_z := ARENA_Z + 0.19
-    var back_z := ARENA_Z - 0.19
+    # Collision-only guides: no meshes, no roof, no floor, no rear panel.
+    # The open U-shaped frame remains visually unobstructed.
+    var inner_half_width := FRAME_HALF_WIDTH - COIN_RADIUS * 0.55
+    var wall_height := 2.25
+    var wall_center_y := beam_top_y + wall_height * 0.50
+    var wall_thickness := 0.035
+    var front_z := ARENA_Z + 0.16
 
-    _add_static_box("MuroInvisibleIzquierdo",
-        Vector3(beam_center_x - side_x, enclosure_center_y, ARENA_Z),
-        Vector3(0.05, enclosure_height, 0.42), 0.0, 0.25)
-    _add_static_box("MuroInvisibleDerecho",
-        Vector3(beam_center_x + side_x, enclosure_center_y, ARENA_Z),
-        Vector3(0.05, enclosure_height, 0.42), 0.0, 0.25)
-
-    # Full-height front and rear walls, not just small depth strips.
-    _add_static_box("MuroInvisibleFrontal",
-        Vector3(beam_center_x, enclosure_center_y, front_z),
-        Vector3(enclosure_width, enclosure_height, wall_depth), 0.0, 0.25)
-    _add_static_box("MuroInvisibleTrasero",
-        Vector3(beam_center_x, enclosure_center_y, back_z),
-        Vector3(enclosure_width, enclosure_height, wall_depth), 0.0, 0.25)
-
-    # Invisible ceiling closes the open top so a high bounce cannot escape.
-    _add_static_box("TechoInvisible",
-        Vector3(beam_center_x, beam_top_y + enclosure_height, ARENA_Z),
-        Vector3(enclosure_width, 0.04, 0.42), 0.0, 0.25)
-
-    # Bottom catcher sits just below the spring pad; it returns the coin
-    # to play if an edge contact is missed, rather than letting it fall away.
-    _add_static_box("RedSeguridadInferior",
-        Vector3(beam_center_x, beam_top_y - 0.34, ARENA_Z),
-        Vector3(enclosure_width * 0.96, 0.035, 0.42), 0.0, 0.25)
+    _add_static_box("LimiteLateralIzquierdo",
+        Vector3(beam_center_x - inner_half_width, wall_center_y, ARENA_Z),
+        Vector3(wall_thickness, wall_height, 0.40), 0.0, 0.20)
+    _add_static_box("LimiteLateralDerecho",
+        Vector3(beam_center_x + inner_half_width, wall_center_y, ARENA_Z),
+        Vector3(wall_thickness, wall_height, 0.40), 0.0, 0.20)
+    _add_static_box("LimiteFrontalInvisible",
+        Vector3(beam_center_x, wall_center_y, front_z),
+        Vector3(inner_half_width * 2.0, wall_height, wall_thickness), 0.0, 0.20)
 
 func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> StaticBody3D:
     var body := StaticBody3D.new()
