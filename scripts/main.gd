@@ -50,7 +50,7 @@ func _physics_process(_delta: float) -> void:
 
     # Recovery guard: if a collision is ever missed, return the coin to the
     # play area instead of allowing it to disappear below or behind the cage.
-    if coin_body.global_position.y < beam_top_y - 0.62 or absf(coin_body.global_position.x) > beam_width * 0.72 or coin_body.global_position.z < DEPTH_MIN or coin_body.global_position.z > DEPTH_MAX:
+    if coin_body.global_position.y < beam_top_y - 0.62 or absf(coin_body.global_position.x - beam_center_x) > FRAME_HALF_WIDTH + 0.10 or coin_body.global_position.z < DEPTH_MIN or coin_body.global_position.z > DEPTH_MAX:
         _reset_coin()
 
 func _build_world() -> void:
