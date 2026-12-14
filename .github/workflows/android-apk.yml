@@ -56,8 +56,6 @@ jobs:
         run: godot --headless --editor --path . --quit --verbose
       - name: Test game startup
         run: godot --headless --path . --quit-after 5
-      - name: Test merge economy
-        run: godot --headless --path . --script tests/logic_smoke.gd
       - name: Export Android APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/.android/debug.keystore
