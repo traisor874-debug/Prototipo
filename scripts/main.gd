@@ -118,6 +118,27 @@ func _build_world() -> void:
         Vector3(beam_width * PAD_WIDTH_RATIO, 0.020, 0.22), 0.0, 0.28)
 
 
+func _transform_aabb(source: AABB, transform: Transform3D) -> AABB:
+    # Godot 4.4 AABB has no transformed() method. Transform all 8 corners
+    # and rebuild the axis-aligned bounds in the requested local space.
+    var first := true
+    var result := AABB()
+    for ix in range(2):
+        for iy in range(2):
+            for iz in range(2):
+                var corner := source.position + Vector3(
+                    source.size.x * float(ix),
+                    source.size.y * float(iy),
+                    source.size.z * float(iz)
+                )
+                var point: Vector3 = transform * corner
+                if first:
+                    result = AABB(point, Vector3.ZERO)
+                    first = false
+                else:
+                    result = result.expand(point)
+    return result
+
 func _measure_lower_beam(frame: Node3D) -> void:
     var best_area := 0.0
     var found := false
@@ -126,7 +147,7 @@ func _measure_lower_beam(frame: Node3D) -> void:
         if mesh_instance.mesh == null:
             continue
         var local_transform: Transform3D = frame.global_transform.affine_inverse() * mesh_instance.global_transform
-        var bounds: AABB = mesh_instance.get_aabb().transformed(local_transform)
+        var bounds: AABB = _transform_aabb(mesh_instance.get_aabb(), local_transform)
         # Find the lowest broad, thin horizontal mesh piece: the lower crossbeam.
         if bounds.size.x < 0.24 or bounds.size.x < bounds.size.y * 2.4 or bounds.size.y > 0.20:
             continue
