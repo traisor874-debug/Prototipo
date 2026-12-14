@@ -198,7 +198,7 @@ func _combined_mesh_bounds(root: Node3D, relative_to: Node3D) -> AABB:
         if mesh_instance.mesh == null:
             continue
         var local_transform: Transform3D = relative_to.global_transform.affine_inverse() * mesh_instance.global_transform
-        var bounds: AABB = mesh_instance.get_aabb().transformed(local_transform)
+        var bounds: AABB = _transform_aabb(mesh_instance.get_aabb(), local_transform)
         result = bounds if not initialized else result.merge(bounds)
         initialized = true
     return result
