@@ -18,8 +18,6 @@ const MAX_SIDE_SPEED := 0.18
 const MAX_SPIN_SPEED := 7.0
 const ARENA_Z := 0.20
 const FRAME_HALF_WIDTH := 0.545
-const DEPTH_MIN := -0.02
-const DEPTH_MAX := 0.42
 
 var coin_body: RigidBody3D
 var pad_visual: Node3D
@@ -54,13 +52,23 @@ func _physics_process(_delta: float) -> void:
     if w.length() > MAX_SPIN_SPEED:
         coin_body.angular_velocity = w.normalized() * MAX_SPIN_SPEED
 
-    # Recovery guard: if a collision is ever missed, return the coin to the
-    # play area instead of allowing it to disappear below or behind the cage.
-    if coin_body.global_position.y < beam_top_y - 0.62:
-        _reset_coin()
+    # Keep the coin inside the visible U-shaped play area using position
+    # constraints only. No invisible walls or extra collision geometry.
+    var safe_half_width := maxf(0.12, FRAME_HALF_WIDTH - COIN_RADIUS)
+    var p := coin_body.global_position
+    p.x = clampf(p.x, beam_center_x - safe_half_width, beam_center_x + safe_half_width)
+    p.z = clampf(p.z, ARENA_Z - 0.10, ARENA_Z + 0.10)
+    if p.y < pad_top_y + COIN_RADIUS:
+        p.y = pad_top_y + COIN_RADIUS + 0.025
+        coin_body.global_position = p
+        var rebound := coin_body.linear_velocity
+        rebound.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * 0.55)
+        rebound.x = clampf(rebound.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
+        rebound.z = 0.0
+        coin_body.linear_velocity = rebound
+        coin_body.sleeping = false
     else:
-        coin_body.global_position.x = clampf(coin_body.global_position.x, beam_center_x - FRAME_HALF_WIDTH + COIN_RADIUS, beam_center_x + FRAME_HALF_WIDTH - COIN_RADIUS)
-        coin_body.global_position.z = clampf(coin_body.global_position.z, ARENA_Z - 0.12, ARENA_Z + 0.12)
+        coin_body.global_position = p
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
@@ -109,7 +117,6 @@ func _build_world() -> void:
         Vector3(beam_center_x, pad_top_y - 0.010, ARENA_Z),
         Vector3(beam_width * PAD_WIDTH_RATIO, 0.020, 0.22), 0.0, 0.28)
 
-    _build_containment()
 
 func _measure_lower_beam(frame: Node3D) -> void:
     var best_area := 0.0
@@ -174,25 +181,6 @@ func _combined_mesh_bounds(root: Node3D, relative_to: Node3D) -> AABB:
         result = bounds if not initialized else result.merge(bounds)
         initialized = true
     return result
-
-func _build_containment() -> void:
-    # Collision-only guides: no meshes, no roof, no floor, no rear panel.
-    # The open U-shaped frame remains visually unobstructed.
-    var inner_half_width := FRAME_HALF_WIDTH - COIN_RADIUS * 0.55
-    var wall_height := 2.25
-    var wall_center_y := beam_top_y + wall_height * 0.50
-    var wall_thickness := 0.035
-    var front_z := ARENA_Z + 0.16
-
-    _add_static_box("LimiteLateralIzquierdo",
-        Vector3(beam_center_x - inner_half_width, wall_center_y, ARENA_Z),
-        Vector3(wall_thickness, wall_height, 0.40), 0.0, 0.20)
-    _add_static_box("LimiteLateralDerecho",
-        Vector3(beam_center_x + inner_half_width, wall_center_y, ARENA_Z),
-        Vector3(wall_thickness, wall_height, 0.40), 0.0, 0.20)
-    _add_static_box("LimiteFrontalInvisible",
-        Vector3(beam_center_x, wall_center_y, front_z),
-        Vector3(inner_half_width * 2.0, wall_height, wall_thickness), 0.0, 0.20)
 
 func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> StaticBody3D:
     var body := StaticBody3D.new()
