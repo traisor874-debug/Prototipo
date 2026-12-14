@@ -2,38 +2,30 @@ extends Node3D
 
 const FRAME_SCENE: PackedScene = preload("res://assets/models/marco_metalico.glb")
 const COIN_SCENE: PackedScene = preload("res://assets/models/moneda_corona.glb")
-
-# The PAD'S LOWER EDGE rests on the TOP edge of the lower straight crossbeam.
-# It sits above the beam, not with its top edge aligned to the beam.
-const FRAME_HALF_WIDTH := 0.545
-const BASE_BEAM_HALF_WIDTH := 0.292
-const PAD_SOURCE_HALF_WIDTH := 0.980
-const PAD_SCALE_X := BASE_BEAM_HALF_WIDTH / PAD_SOURCE_HALF_WIDTH
-const PAD_SCALE := Vector3(PAD_SCALE_X, 0.40, 0.40)
-const BEAM_TOP_Y := -0.475
-const PAD_SOURCE_BOTTOM := -0.169
-const PAD_SOURCE_TOP := 0.169
-# Place the model so its bottom face is exactly flush with the beam's top face.
-const PAD_BOTTOM_Y := BEAM_TOP_Y
-const PAD_CENTER_Y := PAD_BOTTOM_Y - PAD_SOURCE_BOTTOM * PAD_SCALE.y
-const PAD_TOP_Y := PAD_CENTER_Y + PAD_SOURCE_TOP * PAD_SCALE.y
-const PAD_WIDTH := BASE_BEAM_HALF_WIDTH * 2.0
+const PAD_SCENE: PackedScene = preload("res://assets/models/plataforma_resortes.glb")
 
 const COIN_SCALE := 0.085
 const COIN_RADIUS := 0.948 * COIN_SCALE * 0.5
 const COIN_THICKNESS := 0.162 * COIN_SCALE
 
-# Fixed, deliberately modest bounce. No accumulating or random upward impulses.
-const PAD_BOUNCE_SPEED := 1.08
-const MAX_SIDE_SPEED := 0.22
+# Fixed bounce: same vertical speed on every pad contact, never accumulated.
+const PAD_BOUNCE_SPEED := 1.48
+const MAX_SIDE_SPEED := 0.18
 const MAX_SPIN_SPEED := 7.0
-const GRAVITY := 2.55
+const ARENA_Z := 0.20
+const FRAME_HALF_WIDTH := 0.545
+const DEPTH_MIN := 0.02
+const DEPTH_MAX := 0.38
 
 var coin_body: RigidBody3D
 var pad_visual: Node3D
+var pad_surface: StaticBody3D
 var bounce_total := 0
-var was_touching_pad := false
 var status_label: Label
+var beam_top_y := -0.475
+var beam_center_x := 0.0
+var beam_width := 0.584
+var pad_top_y := -0.30
 
 func _ready() -> void:
     _build_world()
@@ -44,45 +36,22 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
     if not is_instance_valid(coin_body):
         return
-
-    var touching_pad := false
-    for collider in coin_body.get_colliding_bodies():
-        if collider.name == "SuperficieFisicaPad":
-            touching_pad = true
-            break
-
-    if touching_pad and not was_touching_pad:
-        bounce_total += 1
-        status_label.text = "REBOTES  ·  %d" % bounce_total
-
-        # Set, never add, the same bounce velocity on every landing.
-        var velocity := coin_body.linear_velocity
-        velocity.y = PAD_BOUNCE_SPEED
-        velocity.x = clampf(velocity.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
-        velocity.z = clampf(velocity.z, -0.08, 0.08)
-        coin_body.linear_velocity = velocity
-
-        # Keep a gentle coin tumble, but prevent spin from accumulating.
-        var spin := coin_body.angular_velocity
-        if spin.length() > MAX_SPIN_SPEED:
-            spin = spin.normalized() * MAX_SPIN_SPEED
-        coin_body.angular_velocity = spin
-        pad_visual.scale.y = PAD_SCALE.y * 0.96
-    else:
-        pad_visual.scale.y = move_toward(pad_visual.scale.y, PAD_SCALE.y, 0.006)
-
-    was_touching_pad = touching_pad
-
-    # Hard safety limits keep collisions from catapulting the coin out of the arena.
     var v := coin_body.linear_velocity
-    v.y = clampf(v.y, -3.0, PAD_BOUNCE_SPEED)
+    # Clamp only horizontal/depth drift. Vertical motion remains gravity-driven
+    # between contacts and is reset to one fixed value on every landing.
     v.x = clampf(v.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
-    v.z = clampf(v.z, -0.08, 0.08)
+    v.z = clampf(v.z, -0.10, 0.10)
+    v.y = clampf(v.y, -2.6, PAD_BOUNCE_SPEED)
     coin_body.linear_velocity = v
 
     var w := coin_body.angular_velocity
     if w.length() > MAX_SPIN_SPEED:
         coin_body.angular_velocity = w.normalized() * MAX_SPIN_SPEED
+
+    # Recovery guard: if a collision is ever missed, return the coin to the
+    # play area instead of allowing it to disappear below or behind the cage.
+    if coin_body.global_position.y < beam_top_y - 0.62 or absf(coin_body.global_position.x) > beam_width * 0.72 or coin_body.global_position.z < DEPTH_MIN or coin_body.global_position.z > DEPTH_MAX:
+        _reset_coin()
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
@@ -119,26 +88,107 @@ func _build_world() -> void:
     frame.name = "MarcoMetalicoReal"
     add_child(frame)
 
-    pad_visual = load("res://assets/models/plataforma_resortes.glb").instantiate() as Node3D
-    pad_visual.name = "PadAlineadoSoloConVigaInferior"
-    pad_visual.position = Vector3(0.0, PAD_CENTER_Y, 0.20)
-    pad_visual.scale = PAD_SCALE
+    _measure_lower_beam(frame)
+
+    pad_visual = PAD_SCENE.instantiate() as Node3D
+    pad_visual.name = "PadSobreVigaInferior"
     add_child(pad_visual)
+    _fit_pad_to_beam()
 
-    # The coin contacts the TOP of the pad. Its BOTTOM edge is seated flush on the beam top.
-    _add_static_box("SuperficieFisicaPad",
-        Vector3(0.0, PAD_TOP_Y - 0.010, 0.20),
-        Vector3(PAD_WIDTH, 0.020, 0.20), 0.0, 0.32)
+    # The collision top is calculated from the actual pad mesh bounds, not a guessed offset.
+    pad_surface = _add_static_box("SuperficieFisicaPad",
+        Vector3(beam_center_x, pad_top_y - 0.010, ARENA_Z),
+        Vector3(beam_width * 0.94, 0.020, 0.22), 0.0, 0.28)
 
-    # Side guides stop the coin leaving the open U-shaped play area.
-    _add_static_box("ColisionParedIzquierda",
-        Vector3(-FRAME_HALF_WIDTH + 0.035, 0.02, 0.20),
-        Vector3(0.045, 1.10, 0.20), 0.0, 0.18)
-    _add_static_box("ColisionParedDerecha",
-        Vector3(FRAME_HALF_WIDTH - 0.035, 0.02, 0.20),
-        Vector3(0.045, 1.10, 0.20), 0.0, 0.18)
+    _build_containment()
 
-func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> void:
+func _measure_lower_beam(frame: Node3D) -> void:
+    var best_area := 0.0
+    var found := false
+    for node in frame.find_children("*", "MeshInstance3D", true, false):
+        var mesh_instance := node as MeshInstance3D
+        if mesh_instance.mesh == null:
+            continue
+        var local_transform: Transform3D = frame.global_transform.affine_inverse() * mesh_instance.global_transform
+        var bounds: AABB = mesh_instance.get_aabb().transformed(local_transform)
+        # Find the lowest broad, thin horizontal mesh piece: the lower crossbeam.
+        if bounds.size.x < 0.24 or bounds.size.x < bounds.size.y * 2.4 or bounds.size.y > 0.20:
+            continue
+        var area := bounds.size.x * bounds.size.z
+        if not found or bounds.position.y < beam_top_y and area > best_area * 0.35:
+            found = true
+            best_area = area
+            beam_top_y = bounds.position.y + bounds.size.y
+            beam_center_x = bounds.position.x + bounds.size.x * 0.5
+            beam_width = bounds.size.x
+    if not found:
+        # Conservative fallback for the supplied frame model.
+        beam_top_y = -0.475
+        beam_center_x = 0.0
+        beam_width = 0.584
+
+func _fit_pad_to_beam() -> void:
+    var pad_bounds := _combined_mesh_bounds(pad_visual, pad_visual)
+    if pad_bounds.size.x <= 0.001 or pad_bounds.size.y <= 0.001:
+        pad_visual.position = Vector3(beam_center_x, beam_top_y + 0.055, ARENA_Z)
+        pad_visual.scale = Vector3(beam_width * 0.90, 0.32, 0.40)
+        pad_top_y = beam_top_y + 0.11
+        return
+
+    var desired_width := beam_width * 0.92
+    var sx := desired_width / pad_bounds.size.x
+    var sy := minf(0.15 / pad_bounds.size.y, 0.40)
+    var sz := 0.40
+    pad_visual.scale = Vector3(sx, sy, sz)
+
+    # Bottom of the visible pad mesh is flush with the actual top of the beam.
+    var pad_bottom_local := pad_bounds.position.y
+    var pad_top_local := pad_bounds.position.y + pad_bounds.size.y
+    var center_x_local := pad_bounds.position.x + pad_bounds.size.x * 0.5
+    pad_visual.position = Vector3(
+        beam_center_x - center_x_local * sx,
+        beam_top_y - pad_bottom_local * sy,
+        ARENA_Z
+    )
+    pad_top_y = beam_top_y + pad_bounds.size.y * sy
+
+func _combined_mesh_bounds(root: Node3D, relative_to: Node3D) -> AABB:
+    var initialized := false
+    var result := AABB()
+    for node in root.find_children("*", "MeshInstance3D", true, false):
+        var mesh_instance := node as MeshInstance3D
+        if mesh_instance.mesh == null:
+            continue
+        var local_transform: Transform3D = relative_to.global_transform.affine_inverse() * mesh_instance.global_transform
+        var bounds: AABB = mesh_instance.get_aabb().transformed(local_transform)
+        result = bounds if not initialized else result.merge(bounds)
+        initialized = true
+    return result
+
+func _build_containment() -> void:
+    # Invisible side rails follow the U-shaped cage and close the lower corners.
+    var wall_offset := FRAME_HALF_WIDTH - 0.035
+    _add_static_box("GuiaInteriorIzquierda",
+        Vector3(beam_center_x - wall_offset, beam_top_y + 0.55, ARENA_Z),
+        Vector3(0.045, 1.10, 0.22), 0.0, 0.20)
+    _add_static_box("GuiaInteriorDerecha",
+        Vector3(beam_center_x + wall_offset, beam_top_y + 0.55, ARENA_Z),
+        Vector3(0.045, 1.10, 0.22), 0.0, 0.20)
+
+    # Front/back collision planes stop the coin escaping through the camera depth.
+    _add_static_box("LimiteProfundidadFrontal",
+        Vector3(beam_center_x, beam_top_y + 0.52, DEPTH_MAX),
+        Vector3(beam_width * 1.8, 1.18, 0.025), 0.0, 0.25)
+    _add_static_box("LimiteProfundidadTrasero",
+        Vector3(beam_center_x, beam_top_y + 0.52, DEPTH_MIN),
+        Vector3(beam_width * 1.8, 1.18, 0.025), 0.0, 0.25)
+
+    # Hidden catcher below the spring platform is a last-resort safety net.
+    _add_static_box("RedSeguridadInferior",
+        Vector3(beam_center_x, beam_top_y - 0.34, ARENA_Z),
+        Vector3(beam_width * 1.10, 0.025, 0.22), 0.0, 0.25)
+
+func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> StaticBody3D:
     var body := StaticBody3D.new()
     body.name = node_name
     body.position = at
@@ -152,22 +202,24 @@ func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce
     material.friction = friction
     body.physics_material_override = material
     add_child(body)
+    return body
 
 func _build_coin() -> void:
     coin_body = RigidBody3D.new()
     coin_body.name = "MonedaFisica"
     coin_body.mass = 0.012
     coin_body.gravity_scale = 1.0
-    coin_body.linear_damp = 0.04
-    coin_body.angular_damp = 0.16
+    coin_body.linear_damp = 0.025
+    coin_body.angular_damp = 0.10
     coin_body.can_sleep = false
     coin_body.contact_monitor = true
-    coin_body.max_contacts_reported = 8
+    coin_body.max_contacts_reported = 12
     coin_body.continuous_cd = true
+    coin_body.body_entered.connect(_on_coin_body_entered)
 
     var coin_material := PhysicsMaterial.new()
     coin_material.bounce = 0.0
-    coin_material.friction = 0.32
+    coin_material.friction = 0.22
     coin_body.physics_material_override = coin_material
     add_child(coin_body)
 
@@ -183,6 +235,22 @@ func _build_coin() -> void:
     visual.name = "ModeloMonedaCorona"
     visual.scale = Vector3.ONE * COIN_SCALE
     coin_body.add_child(visual)
+
+func _on_coin_body_entered(body: Node) -> void:
+    if body.name == "SuperficieFisicaPad" or body.name == "RedSeguridadInferior":
+        bounce_total += 1
+        status_label.text = "REBOTES  ·  %d" % bounce_total
+        var velocity := coin_body.linear_velocity
+        velocity.y = PAD_BOUNCE_SPEED
+        velocity.x = clampf(velocity.x, -MAX_SIDE_SPEED, MAX_SIDE_SPEED)
+        velocity.z = clampf(velocity.z, -0.06, 0.06)
+        coin_body.linear_velocity = velocity
+        coin_body.sleeping = false
+        # Preserve the tumble but prevent spin from becoming extreme.
+        var spin := coin_body.angular_velocity
+        if spin.length() > MAX_SPIN_SPEED:
+            spin = spin.normalized() * MAX_SPIN_SPEED
+        coin_body.angular_velocity = spin
 
 func _build_hud() -> void:
     var layer := CanvasLayer.new()
@@ -205,7 +273,7 @@ func _build_hud() -> void:
     layer.add_child(status_label)
 
 func _reset_coin() -> void:
-    coin_body.global_position = Vector3(-0.10, -0.28, 0.20)
-    coin_body.linear_velocity = Vector3(0.12, 0.0, 0.0)
-    coin_body.angular_velocity = Vector3(1.8, 1.2, 0.8)
+    coin_body.global_position = Vector3(beam_center_x - 0.10, pad_top_y + 0.36, ARENA_Z)
+    coin_body.linear_velocity = Vector3(0.10, -0.05, 0.0)
+    coin_body.angular_velocity = Vector3(2.1, 1.4, 1.0)
     coin_body.sleeping = false
