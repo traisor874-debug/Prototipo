@@ -25,7 +25,7 @@ const ARENA_HEIGHT := FRAME_TOP_Y - PAD_TOP_Y
 const GRAVITY := 2.65
 const MIN_BOUNCE_HEIGHT := 0.43
 const MAX_BOUNCE_HEIGHT := 0.85
-const SIDE_LIMIT := FRAME_HALF_WIDTH - COIN_RADIUS - 0.018
+const SIDE_LIMIT := FRAME_HALF_WIDTH * 0.88 - COIN_RADIUS
 const FRONT_Z := 0.19
 const MAX_SPIN := 8.0
 const SAVE_PATH := "user://bounce_coins_save.cfg"
@@ -97,6 +97,7 @@ func _physics_process(delta: float) -> void:
         coin_spin = coin_spin.limit_length(MAX_SPIN)
         bounce_total += 1
         combo += 1
+        best_combo = maxi(best_combo, combo)
         coins += coin_value * float(pad_level) * (1.0 + float(mini(combo, 20)) * 0.025)
         pad_flash = 0.16
         _refresh_hud()
