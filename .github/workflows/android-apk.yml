@@ -1,5 +1,7 @@
 name: Build Android APK
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,10 +52,20 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/debug_keystore = "$GITHUB_WORKSPACE/.android/debug.keystore"
           EOF
-      - name: Validate project
-        run: godot --headless --editor --path . --quit --verbose
-      - name: Test game startup
-        run: godot --headless --path . --quit-after 5
+      - name: Validate project and startup
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --editor --path . --quit --verbose 2>&1 | tee /tmp/android-import.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/android-import.log; then
+            echo "Project import or script validation failed."
+            exit 1
+          fi
+          godot --headless --path . --quit-after 120 2>&1 | tee /tmp/android-startup.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/android-startup.log; then
+            echo "Game startup validation failed."
+            exit 1
+          fi
       - name: Export Android APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/.android/debug.keystore
