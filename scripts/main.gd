@@ -14,8 +14,8 @@ const MAX_SIDE_SPEED := 0.18
 const MAX_SPIN_SPEED := 7.0
 const ARENA_Z := 0.20
 const FRAME_HALF_WIDTH := 0.545
-const DEPTH_MIN := 0.02
-const DEPTH_MAX := 0.38
+const DEPTH_MIN := -0.02
+const DEPTH_MAX := 0.42
 
 var coin_body: RigidBody3D
 var pad_visual: Node3D
@@ -166,27 +166,42 @@ func _combined_mesh_bounds(root: Node3D, relative_to: Node3D) -> AABB:
     return result
 
 func _build_containment() -> void:
-    # Invisible side rails follow the U-shaped cage and close the lower corners.
-    var wall_offset := FRAME_HALF_WIDTH - 0.035
-    _add_static_box("GuiaInteriorIzquierda",
-        Vector3(beam_center_x - wall_offset, beam_top_y + 0.55, ARENA_Z),
-        Vector3(0.045, 1.10, 0.22), 0.0, 0.20)
-    _add_static_box("GuiaInteriorDerecha",
-        Vector3(beam_center_x + wall_offset, beam_top_y + 0.55, ARENA_Z),
-        Vector3(0.045, 1.10, 0.22), 0.0, 0.20)
+    # Continuous invisible enclosure matching the inside of the U-shaped frame.
+    # The front panel is on the camera side; it prevents the coin passing
+    # through the open visual face while remaining completely invisible.
+    var enclosure_width := maxf(beam_width * 1.95, 1.08)
+    var enclosure_height := 2.25
+    var enclosure_center_y := beam_top_y + enclosure_height * 0.50
+    var side_x := enclosure_width * 0.50 - 0.025
+    var wall_depth := 0.035
+    var front_z := ARENA_Z + 0.19
+    var back_z := ARENA_Z - 0.19
 
-    # Front/back collision planes stop the coin escaping through the camera depth.
-    _add_static_box("LimiteProfundidadFrontal",
-        Vector3(beam_center_x, beam_top_y + 0.52, DEPTH_MAX),
-        Vector3(beam_width * 1.8, 1.18, 0.025), 0.0, 0.25)
-    _add_static_box("LimiteProfundidadTrasero",
-        Vector3(beam_center_x, beam_top_y + 0.52, DEPTH_MIN),
-        Vector3(beam_width * 1.8, 1.18, 0.025), 0.0, 0.25)
+    _add_static_box("MuroInvisibleIzquierdo",
+        Vector3(beam_center_x - side_x, enclosure_center_y, ARENA_Z),
+        Vector3(0.05, enclosure_height, 0.42), 0.0, 0.25)
+    _add_static_box("MuroInvisibleDerecho",
+        Vector3(beam_center_x + side_x, enclosure_center_y, ARENA_Z),
+        Vector3(0.05, enclosure_height, 0.42), 0.0, 0.25)
 
-    # Hidden catcher below the spring platform is a last-resort safety net.
+    # Full-height front and rear walls, not just small depth strips.
+    _add_static_box("MuroInvisibleFrontal",
+        Vector3(beam_center_x, enclosure_center_y, front_z),
+        Vector3(enclosure_width, enclosure_height, wall_depth), 0.0, 0.25)
+    _add_static_box("MuroInvisibleTrasero",
+        Vector3(beam_center_x, enclosure_center_y, back_z),
+        Vector3(enclosure_width, enclosure_height, wall_depth), 0.0, 0.25)
+
+    # Invisible ceiling closes the open top so a high bounce cannot escape.
+    _add_static_box("TechoInvisible",
+        Vector3(beam_center_x, beam_top_y + enclosure_height, ARENA_Z),
+        Vector3(enclosure_width, 0.04, 0.42), 0.0, 0.25)
+
+    # Bottom catcher sits just below the spring pad; it returns the coin
+    # to play if an edge contact is missed, rather than letting it fall away.
     _add_static_box("RedSeguridadInferior",
         Vector3(beam_center_x, beam_top_y - 0.34, ARENA_Z),
-        Vector3(beam_width * 1.10, 0.025, 0.22), 0.0, 0.25)
+        Vector3(enclosure_width * 0.96, 0.035, 0.42), 0.0, 0.25)
 
 func _add_static_box(node_name: String, at: Vector3, dimensions: Vector3, bounce: float, friction: float) -> StaticBody3D:
     var body := StaticBody3D.new()
