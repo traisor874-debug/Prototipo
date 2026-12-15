@@ -316,6 +316,7 @@ func _merge_coins() -> void:
     coin_value = coin_value * 10.0 + 1.0
     merge_count += 1
     coin_level = merge_count + 1
+    coin_cost = _next_coin_cost()
     message_label.text = "¡Fusión completa! 10 monedas se convirtieron en una de $%.0f" % coin_value
     _refresh_hud()
     _save_progress()
