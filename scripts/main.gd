@@ -30,12 +30,11 @@ const FRONT_Z := 0.19
 const MAX_SPIN := 8.0
 const SAVE_PATH := "user://bounce_coins_save.cfg"
 
-var coin_visual: Node3D
+var coin_visuals: Array[Node3D] = []
+var coin_positions: Array[Vector3] = []
+var coin_velocities: Array[Vector3] = []
+var coin_spins: Array[Vector3] = []
 var pad_visual: Node3D
-var coin_position := Vector3.ZERO
-var coin_velocity := Vector3.ZERO
-var coin_spin := Vector3.ZERO
-var coin_active := false
 var bounce_total := 0
 var coins := 0.0
 var best_combo := 0
@@ -43,6 +42,9 @@ var combo := 0
 var pad_level := 1
 var coin_level := 1
 var coin_value := 1.0
+var coin_count := 1
+var generation_count := 0
+var merge_count := 0
 var pad_flash := 0.0
 var pad_rng := RandomNumberGenerator.new()
 var hud: CanvasLayer
@@ -51,10 +53,9 @@ var bounce_label: Label
 var combo_label: Label
 var level_label: Label
 var message_label: Label
-var upgrade_button: Button
-var coin_upgrade_button: Button
-var coin_cost := 10.0
-var upgrade_cost := 25.0
+var generate_button: Button
+var merge_button: Button
+var coin_cost := 18.0
 var auto_save_clock := 0.0
 
 func _ready() -> void:
@@ -63,61 +64,60 @@ func _ready() -> void:
     _build_world()
     _build_hud()
     _build_coin()
-    _reset_coin()
     _refresh_hud()
 
 func _physics_process(delta: float) -> void:
-    if not coin_active:
+    if coin_visuals.is_empty():
         return
-    coin_velocity.y -= GRAVITY * delta
-    coin_position += coin_velocity * delta
-
-    # Side rails: reflect velocity and keep the coin inside the real frame span.
-    if coin_position.x < -SIDE_LIMIT:
-        coin_position.x = -SIDE_LIMIT
-        coin_velocity.x = absf(coin_velocity.x) * 0.78
-        coin_spin.z += 0.45
-    elif coin_position.x > SIDE_LIMIT:
-        coin_position.x = SIDE_LIMIT
-        coin_velocity.x = -absf(coin_velocity.x) * 0.78
-        coin_spin.z -= 0.45
-
-    # The frame is a shallow front-facing model. Keep the coin on its visible play plane.
-    coin_position.z = FRONT_Z
-
-    # Fixed pad bounce with a controlled, varied apex (never above 85% of cage height).
-    if coin_velocity.y < 0.0 and coin_position.y - COIN_RADIUS <= PAD_TOP_Y:
-        coin_position.y = PAD_TOP_Y + COIN_RADIUS
-        var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
-        var target_height := ARENA_HEIGHT * height_ratio
-        coin_velocity.y = sqrt(2.0 * GRAVITY * target_height)
-        coin_velocity.x = clampf(coin_velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
-        coin_velocity.z = 0.0
-        coin_spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
-        coin_spin = coin_spin.limit_length(MAX_SPIN)
-        bounce_total += 1
-        combo += 1
-        best_combo = maxi(best_combo, combo)
-        coins += coin_value * float(pad_level) * (1.0 + float(mini(combo, 20)) * 0.025)
-        pad_flash = 0.16
+    var reward_total := 0.0
+    for i in range(coin_visuals.size()):
+        var velocity := coin_velocities[i]
+        var position := coin_positions[i]
+        var spin := coin_spins[i]
+        velocity.y -= GRAVITY * delta
+        position += velocity * delta
+        if position.x < -SIDE_LIMIT:
+            position.x = -SIDE_LIMIT
+            velocity.x = absf(velocity.x) * 0.78
+            spin.z += 0.45
+        elif position.x > SIDE_LIMIT:
+            position.x = SIDE_LIMIT
+            velocity.x = -absf(velocity.x) * 0.78
+            spin.z -= 0.45
+        position.z = FRONT_Z
+        if velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y:
+            position.y = PAD_TOP_Y + COIN_RADIUS
+            var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
+            velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
+            velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
+            velocity.z = 0.0
+            spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
+            spin = spin.limit_length(MAX_SPIN)
+            bounce_total += 1
+            combo += 1
+            best_combo = maxi(best_combo, combo)
+            reward_total += coin_value * (1.0 + float(mini(combo, 20)) * 0.025)
+            pad_flash = 0.16
+        if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
+            position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
+            velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
+            spin = Vector3(2.6, 1.7, 2.2)
+        coin_positions[i] = position
+        coin_velocities[i] = velocity
+        coin_spins[i] = spin
+        coin_visuals[i].position = position
+        coin_visuals[i].rotation += spin * delta
+        coin_spins[i] = spin.lerp(Vector3.ZERO, delta * 0.045)
+    if reward_total > 0.0:
+        coins += reward_total
         _refresh_hud()
         _save_progress()
-
-    # Safety recovery is only a last-resort reset; it never adds a wall or changes the bounce height.
-    if coin_position.y < FRAME_BOTTOM_Y - 0.30 or absf(coin_position.x) > FRAME_HALF_WIDTH + 0.35:
-        _reset_coin()
-
-    coin_visual.position = coin_position
-    coin_visual.rotation += coin_spin * delta
-    coin_spin = coin_spin.lerp(Vector3.ZERO, delta * 0.045)
-
     if pad_flash > 0.0:
         pad_flash = maxf(0.0, pad_flash - delta)
         var pulse := 1.0 + sin((0.16 - pad_flash) / 0.16 * PI) * 0.035
         pad_visual.scale = Vector3(PAD_SCALE_X * FRAME_SCALE, PAD_SCALE_Y * FRAME_SCALE * pulse, PAD_SCALE_Z * FRAME_SCALE)
     else:
         pad_visual.scale = Vector3(PAD_SCALE_X * FRAME_SCALE, PAD_SCALE_Y * FRAME_SCALE, PAD_SCALE_Z * FRAME_SCALE)
-
     auto_save_clock += delta
     if auto_save_clock >= 8.0:
         auto_save_clock = 0.0
@@ -167,19 +167,39 @@ func _build_world() -> void:
     add_child(pad_visual)
 
 func _build_coin() -> void:
-    coin_visual = COIN_SCENE.instantiate() as Node3D
-    coin_visual.name = "MonedaCoronaFisica"
-    coin_visual.scale = Vector3.ONE * COIN_SCALE
-    add_child(coin_visual)
+    for i in range(coin_count):
+        _spawn_coin(i)
 
-func _reset_coin() -> void:
-    coin_position = Vector3(-0.12, PAD_TOP_Y + ARENA_HEIGHT * 0.60, FRONT_Z)
-    coin_velocity = Vector3(0.12, -0.08, 0.0)
-    coin_spin = Vector3(2.6, 1.7, 2.2)
-    coin_visual.position = coin_position
-    coin_visual.rotation = Vector3.ZERO
-    coin_active = true
-    combo = 0
+func _spawn_coin(index: int) -> void:
+    var visual := COIN_SCENE.instantiate() as Node3D
+    visual.name = "MonedaCorona_%d" % index
+    visual.scale = Vector3.ONE * COIN_SCALE
+    add_child(visual)
+    coin_visuals.append(visual)
+    var x := randf_range(-0.22, 0.22)
+    var y := PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.76)
+    coin_positions.append(Vector3(x, y, FRONT_Z))
+    coin_velocities.append(Vector3(randf_range(-0.12, 0.12), -0.08, 0.0))
+    coin_spins.append(Vector3(randf_range(1.4, 3.0), randf_range(1.0, 2.2), randf_range(1.4, 2.8)))
+    visual.position = coin_positions.back()
+
+func _remove_coin_visual(index: int) -> void:
+    if index < 0 or index >= coin_visuals.size():
+        return
+    coin_visuals[index].queue_free()
+    coin_visuals.remove_at(index)
+    coin_positions.remove_at(index)
+    coin_velocities.remove_at(index)
+    coin_spins.remove_at(index)
+
+func _nudge_all_coins(screen_x: float) -> void:
+    var center := get_viewport().get_visible_rect().size.x * 0.5
+    var impulse := clampf((screen_x - center) / center * 0.34, -0.34, 0.34)
+    for i in range(coin_velocities.size()):
+        var velocity := coin_velocities[i]
+        velocity.x = impulse
+        coin_velocities[i] = velocity
+        coin_spins[i] += Vector3(0.8, 1.2, 0.6)
 
 func _build_hud() -> void:
     hud = CanvasLayer.new()
@@ -198,20 +218,20 @@ func _build_hud() -> void:
     title.add_theme_color_override("font_color", Color("#ffbd55"))
     root.add_child(title)
 
-    coins_label = _make_label(root, "MONEDAS  0", 78.0, 30, 18, Color("#fff1d1"))
+    coins_label = _make_label(root, "DINERO  $0  ·  MONEDAS x1", 78.0, 30, 17, Color("#fff1d1"))
     bounce_label = _make_label(root, "REBOTES  0", 112.0, 26, 15, Color("#b8c7e8"))
     combo_label = _make_label(root, "RACHA  x0", 140.0, 24, 14, Color("#ffb64c"))
-    level_label = _make_label(root, "PAD NIVEL 1  ·  MONEDA NIVEL 1", 174.0, 24, 12, Color("#8f9bb5"))
+    level_label = _make_label(root, "VALOR POR MONEDA  $1", 174.0, 24, 12, Color("#8f9bb5"))
 
     message_label = _make_label(root, "Cada contacto con el resorte suma monedas", 0.0, 26, 12, Color("#aeb9d2"))
     message_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-    message_label.offset_top = -166.0
-    message_label.offset_bottom = -140.0
+    message_label.offset_top = -224.0
+    message_label.offset_bottom = -198.0
 
-    upgrade_button = _make_button(root, "MEJORAR RESORTE  ·  25", -112.0, Color("#f59e35"))
-    upgrade_button.pressed.connect(_buy_upgrade)
-    coin_upgrade_button = _make_button(root, "MEJORAR MONEDA  ·  10", -58.0, Color("#6f82bd"))
-    coin_upgrade_button.pressed.connect(_buy_coin_upgrade)
+    generate_button = _make_button(root, "GENERAR MONEDA  ·  $18", -166.0, Color("#f59e35"))
+    generate_button.pressed.connect(_generate_coin)
+    merge_button = _make_button(root, "FUSIONAR 10 MONEDAS", -112.0, Color("#6f82bd"))
+    merge_button.pressed.connect(_merge_coins)
 
     var hint := Label.new()
     hint.text = "Toca la arena para dar impulso lateral"
@@ -262,49 +282,52 @@ func _make_button(parent: Control, value: String, bottom_offset: float, color: C
 
 func _on_hud_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch and event.pressed:
-        _nudge_coin(event.position.x)
+        _nudge_all_coins(event.position.x)
     elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        _nudge_coin(event.position.x)
+        _nudge_all_coins(event.position.x)
 
-func _nudge_coin(screen_x: float) -> void:
-    var center := get_viewport().get_visible_rect().size.x * 0.5
-    coin_velocity.x = clampf((screen_x - center) / center * 0.34, -0.34, 0.34)
-    coin_spin += Vector3(0.8, 1.2, 0.6)
-    message_label.text = "¡Impulso lateral!"
-
-func _buy_upgrade() -> void:
-    if coins < upgrade_cost:
-        message_label.text = "Te faltan %.0f monedas" % (upgrade_cost - coins)
-        return
-    coins -= upgrade_cost
-    pad_level += 1
-    coin_value *= 1.22
-    upgrade_cost = ceilf(upgrade_cost * 1.65)
-    message_label.text = "Resorte mejorado · recompensa x%.2f" % coin_value
-    _refresh_hud()
-    _save_progress()
-
-func _buy_coin_upgrade() -> void:
+func _generate_coin() -> void:
+    coin_cost = _next_coin_cost()
     if coins < coin_cost:
-        message_label.text = "Te faltan %.0f monedas" % (coin_cost - coins)
+        message_label.text = "Te faltan $%.0f para generar otra moneda" % (coin_cost - coins)
         return
     coins -= coin_cost
-    coin_level += 1
-    coin_value *= 1.35
-    coin_cost = ceilf(coin_cost * 1.55)
-    message_label.text = "Moneda mejorada · valor x%.2f" % coin_value
+    coin_count += 1
+    generation_count += 1
+    _spawn_coin(coin_count - 1)
+    coin_cost = _next_coin_cost()
+    message_label.text = "¡Nueva moneda! Ahora tienes %d monedas de $%.0f" % [coin_count, coin_value]
     _refresh_hud()
     _save_progress()
+
+func _merge_coins() -> void:
+    if coin_count < 10:
+        message_label.text = "Necesitas 10 monedas del mismo valor para fusionar"
+        return
+    for i in range(9):
+        _remove_coin_visual(coin_visuals.size() - 1)
+    coin_count -= 9
+    coin_value += 10.0
+    merge_count += 1
+    coin_level = merge_count + 1
+    message_label.text = "¡Fusión completa! 10 monedas se convirtieron en una de $%.0f" % coin_value
+    _refresh_hud()
+    _save_progress()
+
+func _next_coin_cost() -> float:
+    # Each purchase is 38% more expensive; coin tier adds a softer 0.55 power cost.
+    return ceilf(18.0 * pow(1.38, float(generation_count)) * pow(maxf(coin_value, 1.0), 0.55))
 
 func _refresh_hud() -> void:
     if not is_instance_valid(coins_label):
         return
-    coins_label.text = "MONEDAS  %.0f" % coins
+    coins_label.text = "DINERO  $%.0f  ·  MONEDAS x%d" % [coins, coin_count]
     bounce_label.text = "REBOTES  %d" % bounce_total
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
-    level_label.text = "PAD NIVEL %d  ·  MONEDA NIVEL %d" % [pad_level, coin_level]
-    upgrade_button.text = "MEJORAR RESORTE  ·  %.0f" % upgrade_cost
-    coin_upgrade_button.text = "MEJORAR MONEDA  ·  %.0f" % coin_cost
+    level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
+    generate_button.text = "GENERAR MONEDA  ·  $%.0f" % coin_cost
+    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % (coin_value + 10.0)
+    merge_button.disabled = coin_count < 10
 
 func _save_progress() -> void:
     var cfg := ConfigFile.new()
@@ -313,7 +336,9 @@ func _save_progress() -> void:
     cfg.set_value("game", "best_combo", best_combo)
     cfg.set_value("game", "pad_level", pad_level)
     cfg.set_value("game", "coin_value", coin_value)
-    cfg.set_value("game", "upgrade_cost", upgrade_cost)
+    cfg.set_value("game", "coin_count", coin_count)
+    cfg.set_value("game", "generation_count", generation_count)
+    cfg.set_value("game", "merge_count", merge_count)
     cfg.set_value("game", "coin_cost", coin_cost)
     cfg.save(SAVE_PATH)
 
@@ -326,5 +351,7 @@ func _load_progress() -> void:
     best_combo = int(cfg.get_value("game", "best_combo", 0))
     pad_level = int(cfg.get_value("game", "pad_level", 1))
     coin_value = float(cfg.get_value("game", "coin_value", 1.0))
-    upgrade_cost = float(cfg.get_value("game", "upgrade_cost", 25.0))
-    coin_cost = float(cfg.get_value("game", "coin_cost", 10.0))
+    coin_count = maxi(1, int(cfg.get_value("game", "coin_count", 1)))
+    generation_count = maxi(0, int(cfg.get_value("game", "generation_count", 0)))
+    merge_count = maxi(0, int(cfg.get_value("game", "merge_count", 0)))
+    coin_cost = _next_coin_cost()
