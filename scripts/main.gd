@@ -15,6 +15,9 @@ const PAD_SOURCE_BOTTOM_Y := -0.170
 const PAD_SOURCE_TOP_Y := 0.169
 const PAD_TARGET_WIDTH := 0.462 * FRAME_SCALE
 const PAD_SCALE_X := PAD_TARGET_WIDTH / (PAD_SOURCE_HALF_WIDTH * 2.0)
+# Anchura real renderizada del pad (incluye la escala global del marco).
+const PAD_WORLD_WIDTH := PAD_SOURCE_HALF_WIDTH * 2.0 * PAD_SCALE_X * FRAME_SCALE
+const FRAME_BEAM_HALF_THICKNESS := 0.050 * FRAME_SCALE
 const PAD_SCALE_Y := 0.34
 const PAD_SCALE_Z := 0.42
 const PAD_BOTTOM_Y := BEAM_TOP_Y - 0.04 # Lower the pad so the spring ends meet the upper edge of the bottom beam.
@@ -76,9 +79,12 @@ func _physics_process(delta: float) -> void:
         var spin := coin_spins[i]
         velocity.y -= GRAVITY * delta
         position += velocity * delta
-        # No hay colision en las vigas laterales: solo rebota dentro del ancho real del pad central.
-        # Dejamos el margen de radio de moneda para exigir contacto completo con la superficie.
-        var over_active_pad := absf(position.x) <= (PAD_TARGET_WIDTH * 0.5 - COIN_RADIUS)
+        # Las vigas del marco sí son superficies físicas, pero nunca dan recompensa.
+        var beam_hit := _resolve_frame_beam_collision(position, velocity)
+        position = beam_hit.position
+        velocity = beam_hit.velocity
+        # El pad solo ocupa su anchura visual real; las vigas laterales no cuentan como pad.
+        var over_active_pad := absf(position.x) <= (PAD_WORLD_WIDTH * 0.5 - COIN_RADIUS)
         position.z = FRONT_Z
         var reached_pad_plane := velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y
         if reached_pad_plane:
@@ -124,6 +130,46 @@ func _physics_process(delta: float) -> void:
     if auto_save_clock >= 8.0:
         auto_save_clock = 0.0
         _save_progress()
+ 
+func _resolve_frame_beam_collision(position: Vector3, velocity: Vector3) -> Dictionary:
+    var x_outer := 0.495 * FRAME_SCALE
+    var y_vertical_bottom := -0.365 * FRAME_SCALE
+    var y_vertical_top := 0.600 * FRAME_SCALE
+    var diagonal_inner_x := 0.245 * FRAME_SCALE
+    var diagonal_bottom_y := -0.580 * FRAME_SCALE
+    var segments: Array = [
+        [Vector2(-x_outer, y_vertical_bottom), Vector2(-x_outer, y_vertical_top)],
+        [Vector2(x_outer, y_vertical_bottom), Vector2(x_outer, y_vertical_top)],
+        [Vector2(-x_outer, y_vertical_bottom), Vector2(-diagonal_inner_x, diagonal_bottom_y)],
+        [Vector2(x_outer, y_vertical_bottom), Vector2(diagonal_inner_x, diagonal_bottom_y)]
+    ]
+    var p := Vector2(position.x, position.y)
+    var v := Vector2(velocity.x, velocity.y)
+    var collision_radius := COIN_RADIUS + FRAME_BEAM_HALF_THICKNESS
+    for segment in segments:
+        var a: Vector2 = segment[0]
+        var b: Vector2 = segment[1]
+        var ab := b - a
+        var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.000001), 0.0, 1.0)
+        var closest := a + ab * t
+        var offset := p - closest
+        var distance := offset.length()
+        if distance < collision_radius:
+            var normal := Vector2.ZERO
+            if distance > 0.0001:
+                normal = offset / distance
+            else:
+                normal = Vector2(-ab.y, ab.x).normalized()
+                if v.dot(normal) > 0.0:
+                    normal = -normal
+            p = closest + normal * collision_radius
+            if v.dot(normal) < 0.0:
+                v = v - 2.0 * v.dot(normal) * normal
+    position.x = p.x
+    position.y = p.y
+    velocity.x = v.x
+    velocity.y = v.y
+    return {"position": position, "velocity": velocity}
 
 func _build_world() -> void:
     var environment_node := WorldEnvironment.new()
