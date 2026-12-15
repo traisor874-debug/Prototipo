@@ -13,7 +13,7 @@ const BEAM_TOP_Y := -0.505 * FRAME_SCALE
 const PAD_SOURCE_HALF_WIDTH := 0.980
 const PAD_SOURCE_BOTTOM_Y := -0.170
 const PAD_SOURCE_TOP_Y := 0.169
-const PAD_TARGET_WIDTH := 0.555 * FRAME_SCALE
+const PAD_TARGET_WIDTH := 0.462 * FRAME_SCALE
 const PAD_SCALE_X := PAD_TARGET_WIDTH / (PAD_SOURCE_HALF_WIDTH * 2.0)
 const PAD_SCALE_Y := 0.34
 const PAD_SCALE_Z := 0.42
@@ -50,8 +50,6 @@ var pad_flash := 0.0
 var pad_rng := RandomNumberGenerator.new()
 var hud: CanvasLayer
 var coins_label: Label
-var bounce_label: Label
-var combo_label: Label
 var level_label: Label
 var message_label: Label
 var generate_button: Button
@@ -95,10 +93,8 @@ func _physics_process(delta: float) -> void:
             velocity.z = 0.0
             spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
             spin = spin.limit_length(MAX_SPIN)
-            bounce_total += 1
-            combo += 1
-            best_combo = maxi(best_combo, combo)
-            reward_total += coin_value * (1.0 + float(mini(combo, 20)) * 0.025)
+            reward_total += coin_value
+            _show_bounce_reward(position, coin_value)
             pad_flash = 0.16
         if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
             position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
@@ -212,9 +208,7 @@ func _build_hud() -> void:
     root.add_child(title)
 
     coins_label = _make_label(root, "DINERO  $0  ·  MONEDAS x1", 78.0, 30, 17, Color("#fff1d1"))
-    bounce_label = _make_label(root, "REBOTES  0", 112.0, 26, 15, Color("#b8c7e8"))
-    combo_label = _make_label(root, "RACHA  x0", 140.0, 24, 14, Color("#ffb64c"))
-    level_label = _make_label(root, "VALOR POR MONEDA  $1", 174.0, 24, 12, Color("#8f9bb5"))
+    level_label = _make_label(root, "SIGUIENTE MONEDA  $18", 116.0, 28, 15, Color("#ffbd55"))
 
     message_label = _make_label(root, "Cada contacto con el resorte suma monedas", 0.0, 26, 12, Color("#aeb9d2"))
     message_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -261,6 +255,23 @@ func _make_button(parent: Control, value: String, bottom_offset: float, color: C
     parent.add_child(button)
     return button
 
+func _show_bounce_reward(world_position: Vector3, value: float) -> void:
+    var popup := Label3D.new()
+    popup.text = "+%.0f" % value
+    popup.font_size = 48
+    popup.pixel_size = 0.0022
+    popup.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    popup.no_depth_test = true
+    popup.outline_size = 8
+    popup.modulate = Color("#ffd36a")
+    popup.position = world_position + Vector3(COIN_RADIUS * 1.7, 0.08, 0.04)
+    add_child(popup)
+    var tween := create_tween()
+    tween.set_parallel(true)
+    tween.tween_property(popup, "position:y", popup.position.y + 0.24, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+    tween.tween_property(popup, "modulate:a", 0.0, 0.7)
+    tween.chain().tween_callback(popup.queue_free)
+
 func _generate_coin() -> void:
     coin_cost = _next_coin_cost()
     if coins < coin_cost:
@@ -300,9 +311,7 @@ func _refresh_hud() -> void:
     if not is_instance_valid(coins_label):
         return
     coins_label.text = "DINERO  $%.0f  ·  MONEDAS x%d" % [coins, coin_count]
-    bounce_label.text = "REBOTES  %d" % bounce_total
-    combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
-    level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
+    level_label.text = "SIGUIENTE MONEDA  $%.0f" % coin_cost
     generate_button.text = "＋ GENERAR"
     merge_button.text = "FUSIONAR ×10"
     merge_button.disabled = coin_count < 10
@@ -311,8 +320,6 @@ func _save_progress() -> void:
     var cfg := ConfigFile.new()
     cfg.set_value("game", "save_version", SAVE_VERSION)
     cfg.set_value("game", "coins", coins)
-    cfg.set_value("game", "bounces", bounce_total)
-    cfg.set_value("game", "best_combo", best_combo)
     cfg.set_value("game", "pad_level", pad_level)
     cfg.set_value("game", "coin_value", coin_value)
     cfg.set_value("game", "coin_count", coin_count)
@@ -330,8 +337,6 @@ func _load_progress() -> void:
     if int(cfg.get_value("game", "save_version", 0)) != SAVE_VERSION:
         return
     coins = float(cfg.get_value("game", "coins", 0.0))
-    bounce_total = int(cfg.get_value("game", "bounces", 0))
-    best_combo = int(cfg.get_value("game", "best_combo", 0))
     pad_level = int(cfg.get_value("game", "pad_level", 1))
     coin_value = float(cfg.get_value("game", "coin_value", 1.0))
     coin_count = maxi(1, int(cfg.get_value("game", "coin_count", 1)))
