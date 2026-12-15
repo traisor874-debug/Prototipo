@@ -87,25 +87,20 @@ func _physics_process(delta: float) -> void:
         var over_active_pad := absf(position.x) <= (PAD_WORLD_WIDTH * 0.5 - COIN_RADIUS)
         position.z = FRONT_Z
         var reached_pad_plane := velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y
-        if reached_pad_plane:
-            if over_active_pad:
-                # Solo la superficie real del pad central está activa.
-                position.y = PAD_TOP_Y + COIN_RADIUS
-                var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
-                velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
-                velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
-                velocity.z = 0.0
-                spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
-                spin = spin.limit_length(MAX_SPIN)
-                reward_total += coin_value
-                _show_bounce_reward(position, coin_value)
-                pad_flash = 0.16
-            else:
-                # Si cruza el plano fuera del pad, se reinicia inmediatamente.
-                # Evita que pueda entrar después al centro y rebotar de forma falsa.
-                position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
-                velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
-                spin = Vector3(2.6, 1.7, 2.2)
+        if reached_pad_plane and over_active_pad:
+            # El plano del pad solo puede activar el rebote dentro de su huella visual.
+            # Fuera de esa anchura, la moneda sigue su trayectoria y puede contactar
+            # las vigas diagonales; nunca debe reiniciarse por cruzar este plano.
+            position.y = PAD_TOP_Y + COIN_RADIUS
+            var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
+            velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
+            velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
+            velocity.z = 0.0
+            spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
+            spin = spin.limit_length(MAX_SPIN)
+            reward_total += coin_value
+            _show_bounce_reward(position, coin_value)
+            pad_flash = 0.16
         if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
             position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
             velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
