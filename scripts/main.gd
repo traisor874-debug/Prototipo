@@ -194,17 +194,6 @@ func _remove_coin_visual(index: int) -> void:
     coin_velocities.remove_at(index)
     coin_spins.remove_at(index)
 
-func _nudge_all_coins(screen_x: float) -> void:
-    var center := get_viewport().get_visible_rect().size.x * 0.5
-    var impulse := clampf((screen_x - center) / center * 0.34, -0.34, 0.34)
-    for i in range(coin_velocities.size()):
-        var velocity := coin_velocities[i]
-        velocity.x = impulse
-        coin_velocities[i] = velocity
-        var spin := coin_spins[i]
-        spin += Vector3(0.8, 1.2, 0.6)
-        coin_spins[i] = spin
-
 func _build_hud() -> void:
     hud = CanvasLayer.new()
     add_child(hud)
@@ -232,22 +221,10 @@ func _build_hud() -> void:
     message_label.offset_top = -224.0
     message_label.offset_bottom = -198.0
 
-    generate_button = _make_button(root, "GENERAR MONEDA  ·  $18", -166.0, Color("#f59e35"))
+    generate_button = _make_button(root, "＋ GENERAR", -166.0, Color("#f59e35"), 34.0, -((get_viewport().get_visible_rect().size.x * 0.5) + 7.0))
     generate_button.pressed.connect(_generate_coin)
-    merge_button = _make_button(root, "FUSIONAR 10 MONEDAS", -112.0, Color("#6f82bd"))
+    merge_button = _make_button(root, "FUSIONAR ×10", -166.0, Color("#6f82bd"), get_viewport().get_visible_rect().size.x * 0.5 + 7.0, -34.0)
     merge_button.pressed.connect(_merge_coins)
-
-    var hint := Label.new()
-    hint.text = "Toca la arena para dar impulso lateral"
-    hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-    hint.offset_top = -25.0
-    hint.offset_bottom = -5.0
-    hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    hint.add_theme_font_size_override("font_size", 11)
-    hint.add_theme_color_override("font_color", Color("#69758f"))
-    root.add_child(hint)
-
-    root.gui_input.connect(_on_hud_input)
 
 func _make_label(parent: Control, value: String, y: float, height: float, size: int, color: Color) -> Label:
     var label := Label.new()
@@ -261,12 +238,12 @@ func _make_label(parent: Control, value: String, y: float, height: float, size: 
     parent.add_child(label)
     return label
 
-func _make_button(parent: Control, value: String, bottom_offset: float, color: Color) -> Button:
+func _make_button(parent: Control, value: String, bottom_offset: float, color: Color, left_offset: float = 34.0, right_offset: float = -34.0) -> Button:
     var button := Button.new()
     button.text = value
     button.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-    button.offset_left = 34.0
-    button.offset_right = -34.0
+    button.offset_left = left_offset
+    button.offset_right = right_offset
     button.offset_top = bottom_offset
     button.offset_bottom = bottom_offset + 44.0
     button.add_theme_font_size_override("font_size", 14)
@@ -283,12 +260,6 @@ func _make_button(parent: Control, value: String, bottom_offset: float, color: C
     button.add_theme_stylebox_override("pressed", pressed_style)
     parent.add_child(button)
     return button
-
-func _on_hud_input(event: InputEvent) -> void:
-    if event is InputEventScreenTouch and event.pressed:
-        _nudge_all_coins(event.position.x)
-    elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        _nudge_all_coins(event.position.x)
 
 func _generate_coin() -> void:
     coin_cost = _next_coin_cost()
