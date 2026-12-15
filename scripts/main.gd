@@ -333,7 +333,7 @@ func _refresh_hud() -> void:
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
     level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
     generate_button.text = "GENERAR MONEDA  ·  $%.0f" % coin_cost
-    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % (coin_value * 10.0 + 1.0)
+    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % coin_value
     merge_button.disabled = coin_count < 10
 
 func _save_progress() -> void:
