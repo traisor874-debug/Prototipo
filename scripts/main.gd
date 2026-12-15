@@ -246,7 +246,7 @@ func _make_button(parent: Control, value: String, bottom_offset: float, color: C
     button.offset_right = right_offset
     button.offset_top = bottom_offset
     button.offset_bottom = bottom_offset + 44.0
-    button.add_theme_font_size_override("font_size", 14)
+    button.add_theme_font_size_override("font_size", 12)
     button.add_theme_color_override("font_color", Color("#10131b"))
     var style := StyleBoxFlat.new()
     style.bg_color = color
@@ -303,8 +303,8 @@ func _refresh_hud() -> void:
     bounce_label.text = "REBOTES  %d" % bounce_total
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
     level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
-    generate_button.text = "GENERAR MONEDA  ·  $%.0f" % coin_cost
-    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % coin_value
+    generate_button.text = "＋ GENERAR  $%.0f" % coin_cost
+    merge_button.text = "FUSIONAR ×10"
     merge_button.disabled = coin_count < 10
 
 func _save_progress() -> void:
