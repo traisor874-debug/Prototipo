@@ -32,12 +32,13 @@ const SIDE_LIMIT := FRAME_HALF_WIDTH * 0.88 - COIN_RADIUS
 const FRONT_Z := 0.19
 const MAX_SPIN := 8.0
 const SAVE_PATH := "user://bounce_coins_save.cfg"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 4
 
 var coin_visuals: Array[Node3D] = []
 var coin_positions: Array[Vector3] = []
 var coin_velocities: Array[Vector3] = []
 var coin_spins: Array[Vector3] = []
+var coin_values: Array[float] = []
 var pad_visual: Node3D
 var bounce_total := 0
 var coins := 0.0
@@ -60,6 +61,16 @@ var merge_button: Button
 var coin_cost := 18.0
 var generation_base_cost := 18.0
 var auto_save_clock := 0.0
+var auto_merge_unlocked := false
+var auto_merge_cost := 250.0
+var bounce_upgrade_level := 0
+var bounce_upgrade_cost := 75.0
+var world_index := 0
+var world_unlock_cost := 500.0
+var world_label: Label
+var upgrade_button: Button
+var auto_button: Button
+var world_button: Button
 
 func _ready() -> void:
     pad_rng.randomize()
@@ -69,50 +80,59 @@ func _ready() -> void:
     _build_coin()
     _refresh_hud()
 
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+        _save_progress()
+
 func _physics_process(delta: float) -> void:
     if coin_visuals.is_empty():
         return
+    # Fixed substeps reduce tunnelling through the narrow diagonal beams during
+    # frame spikes. Rendering remains frame-rate independent.
+    var substeps := maxi(1, ceili(delta / (1.0 / 120.0)))
+    var step_delta := delta / float(substeps)
     var reward_total := 0.0
     for i in range(coin_visuals.size()):
         var velocity := coin_velocities[i]
         var position := coin_positions[i]
         var spin := coin_spins[i]
-        velocity.y -= GRAVITY * delta
-        position += velocity * delta
-        # Las vigas del marco sí son superficies físicas, pero nunca dan recompensa.
-        var beam_hit := _resolve_frame_beam_collision(position, velocity)
-        position = beam_hit.position
-        velocity = beam_hit.velocity
-        # El pad solo ocupa su anchura visual real; las vigas laterales no cuentan como pad.
-        var over_active_pad := absf(position.x) <= (PAD_WORLD_WIDTH * 0.5 - COIN_RADIUS)
-        position.z = FRONT_Z
-        var reached_pad_plane := velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y
-        if reached_pad_plane and over_active_pad:
-            # El plano del pad solo puede activar el rebote dentro de su huella visual.
-            # Fuera de esa anchura, la moneda sigue su trayectoria y puede contactar
-            # las vigas diagonales; nunca debe reiniciarse por cruzar este plano.
-            position.y = PAD_TOP_Y + COIN_RADIUS
-            var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
-            velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
-            velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
-            velocity.z = 0.0
-            spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
-            spin = spin.limit_length(MAX_SPIN)
-            reward_total += coin_value
-            _show_bounce_reward(position, coin_value)
-            pad_flash = 0.16
-        if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
-            position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
-            velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
-            spin = Vector3(2.6, 1.7, 2.2)
+        for step in range(substeps):
+            var previous_y := position.y
+            velocity.y -= GRAVITY * step_delta
+            position += velocity * step_delta
+            var beam_hit := _resolve_frame_beam_collision(position, velocity)
+            position = beam_hit.position
+            velocity = beam_hit.velocity
+            position.z = FRONT_Z
+            var over_active_pad := absf(position.x) <= PAD_WORLD_WIDTH * 0.5
+            var crossed_pad_top := velocity.y < 0.0 and previous_y - COIN_RADIUS > PAD_TOP_Y and position.y - COIN_RADIUS <= PAD_TOP_Y
+            if crossed_pad_top and over_active_pad:
+                position.y = PAD_TOP_Y + COIN_RADIUS
+                var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT) * (1.0 + float(bounce_upgrade_level) * 0.06 + float(world_index) * 0.08)
+                velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
+                velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
+                velocity.z = 0.0
+                spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
+                spin = spin.limit_length(MAX_SPIN)
+                reward_total += coin_values[i]
+                bounce_total += 1
+                _show_bounce_reward(position, coin_values[i])
+                pad_flash = 0.16
+            # A coin that missed the visible pad can fall out of the arena. This is
+            # recovery only; it never awards money and is not used for beam contact.
+            if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
+                position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
+                velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
+                spin = Vector3(2.6, 1.7, 2.2)
         coin_positions[i] = position
         coin_velocities[i] = velocity
-        coin_spins[i] = spin
+        coin_spins[i] = spin.lerp(Vector3.ZERO, delta * 0.045)
         coin_visuals[i].position = position
         coin_visuals[i].rotation += spin * delta
-        coin_spins[i] = spin.lerp(Vector3.ZERO, delta * 0.045)
     if reward_total > 0.0:
         coins += reward_total
+        if auto_merge_unlocked:
+            _merge_all_available_groups()
         _refresh_hud()
         _save_progress()
     if pad_flash > 0.0:
@@ -125,7 +145,7 @@ func _physics_process(delta: float) -> void:
     if auto_save_clock >= 8.0:
         auto_save_clock = 0.0
         _save_progress()
- 
+
 func _resolve_frame_beam_collision(position: Vector3, velocity: Vector3) -> Dictionary:
     var x_outer := 0.495 * FRAME_SCALE
     var y_vertical_bottom := -0.365 * FRAME_SCALE
@@ -210,8 +230,14 @@ func _build_world() -> void:
     add_child(pad_visual)
 
 func _build_coin() -> void:
+    # _load_progress() restores the individual tier of every coin. Rebuild the
+    # visuals without duplicating that array, then restore each tier by index.
+    var restored_values := coin_values.duplicate()
+    coin_values.clear()
     for i in range(coin_count):
         _spawn_coin(i)
+        if restored_values.size() == coin_count:
+            coin_values[i] = maxf(1.0, float(restored_values[i]))
 
 func _spawn_coin(index: int) -> void:
     var visual := COIN_SCENE.instantiate() as Node3D
@@ -224,6 +250,7 @@ func _spawn_coin(index: int) -> void:
     coin_positions.append(Vector3(x, y, FRONT_Z))
     coin_velocities.append(Vector3(randf_range(-0.12, 0.12), -0.08, 0.0))
     coin_spins.append(Vector3(randf_range(1.4, 3.0), randf_range(1.0, 2.2), randf_range(1.4, 2.8)))
+    coin_values.append(coin_value)
     visual.position = coin_positions.back()
 
 func _remove_coin_visual(index: int) -> void:
@@ -234,6 +261,7 @@ func _remove_coin_visual(index: int) -> void:
     coin_positions.remove_at(index)
     coin_velocities.remove_at(index)
     coin_spins.remove_at(index)
+    coin_values.remove_at(index)
 
 func _build_hud() -> void:
     hud = CanvasLayer.new()
@@ -254,6 +282,7 @@ func _build_hud() -> void:
 
     coins_label = _make_label(root, "DINERO  $0  ·  MONEDAS x1", 78.0, 30, 17, Color("#fff1d1"))
     level_label = _make_label(root, "SIGUIENTE MONEDA  $18", 116.0, 28, 15, Color("#ffbd55"))
+    world_label = _make_label(root, "MUNDO 1 · TALLER", 148.0, 24, 13, Color("#8ecbff"))
 
     message_label = _make_label(root, "Cada contacto con el resorte suma monedas", 0.0, 26, 12, Color("#aeb9d2"))
     message_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -264,6 +293,12 @@ func _build_hud() -> void:
     generate_button.pressed.connect(_generate_coin)
     merge_button = _make_button(root, "FUSIONAR ×10", -166.0, Color("#6f82bd"), get_viewport().get_visible_rect().size.x * 0.5 + 7.0, -34.0)
     merge_button.pressed.connect(_merge_coins)
+    upgrade_button = _make_button(root, "MEJORAR PAD", -222.0, Color("#4c9f9a"), 24.0, -((get_viewport().get_visible_rect().size.x / 3.0) + 8.0))
+    upgrade_button.pressed.connect(_buy_bounce_upgrade)
+    auto_button = _make_button(root, "AUTO FUSIÓN", -222.0, Color("#8b78c8"), get_viewport().get_visible_rect().size.x / 3.0 - 4.0, -(get_viewport().get_visible_rect().size.x / 3.0 - 4.0))
+    auto_button.pressed.connect(_unlock_auto_merge)
+    world_button = _make_button(root, "MUNDO", -222.0, Color("#5c86bd"), get_viewport().get_visible_rect().size.x * 2.0 / 3.0 + 4.0, -24.0)
+    world_button.pressed.connect(_unlock_next_world)
 
 func _make_label(parent: Control, value: String, y: float, height: float, size: int, color: Color) -> Label:
     var label := Label.new()
@@ -331,20 +366,97 @@ func _generate_coin() -> void:
     _refresh_hud()
     _save_progress()
 
+func _has_merge_group() -> bool:
+    var counts: Dictionary = {}
+    for value in coin_values:
+        var key := str(snappedf(value, 0.001))
+        counts[key] = int(counts.get(key, 0)) + 1
+        if int(counts[key]) >= 10:
+            return true
+    return false
+
 func _merge_coins() -> void:
-    if coin_count < 10:
+    # Find a real group of ten coins with exactly the same tier. A global
+    # counter is not enough once the player owns coins from different fusions.
+    var groups: Dictionary = {}
+    for value in coin_values:
+        var key := str(snappedf(value, 0.001))
+        groups[key] = int(groups.get(key, 0)) + 1
+    var selected_value := 0.0
+    for key in groups.keys():
+        if int(groups[key]) >= 10:
+            selected_value = float(key)
+            break
+    if selected_value <= 0.0:
         message_label.text = "Necesitas 10 monedas del mismo valor para fusionar"
         return
-    for i in range(9):
-        _remove_coin_visual(coin_visuals.size() - 1)
-    coin_count -= 9
-    # 10 coins of value V become one coin worth their combined value plus $1.
-    # This preserves the agreed first step: 10 x $1 -> $11; next: 10 x $11 -> $111.
-    coin_value = coin_value * 10.0 + 1.0
+    var matching_indices: Array[int] = []
+    for i in range(coin_values.size()):
+        if is_equal_approx(coin_values[i], selected_value):
+            matching_indices.append(i)
+            if matching_indices.size() == 10:
+                break
+    var keep_index := matching_indices[0]
+    var merged_value := selected_value * 10.0 + 1.0
+    for j in range(matching_indices.size() - 1, 0, -1):
+        _remove_coin_visual(matching_indices[j])
+        if matching_indices[j] < keep_index:
+            keep_index -= 1
+    coin_values[keep_index] = merged_value
+    coin_count = coin_visuals.size()
+    coin_value = maxf(coin_value, merged_value)
     merge_count += 1
-    coin_level = merge_count + 1
+    coin_level = maxi(coin_level, merge_count + 1)
     coin_cost = _next_coin_cost()
-    message_label.text = "¡Fusión completa! 10 monedas se convirtieron en una de $%.0f" % coin_value
+    message_label.text = "¡Fusión completa! 10 monedas de $%.0f → $%.0f" % [selected_value, merged_value]
+    _refresh_hud()
+    _save_progress()
+
+func _buy_bounce_upgrade() -> void:
+    if coins < bounce_upgrade_cost:
+        message_label.text = "Te faltan $%.0f para mejorar el pad" % (bounce_upgrade_cost - coins)
+        return
+    coins -= bounce_upgrade_cost
+    bounce_upgrade_level += 1
+    bounce_upgrade_cost = ceilf(bounce_upgrade_cost * 1.62)
+    message_label.text = "Pad mejorado · impulso nivel %d" % bounce_upgrade_level
+    _refresh_hud()
+    _save_progress()
+
+func _unlock_auto_merge() -> void:
+    if auto_merge_unlocked:
+        message_label.text = "La fusión automática ya está desbloqueada"
+        return
+    if coins < auto_merge_cost:
+        message_label.text = "Te faltan $%.0f para automatizar" % (auto_merge_cost - coins)
+        return
+    coins -= auto_merge_cost
+    auto_merge_unlocked = true
+    message_label.text = "¡Fusión automática desbloqueada permanentemente!"
+    _merge_all_available_groups()
+    _refresh_hud()
+    _save_progress()
+
+func _merge_all_available_groups() -> void:
+    var safety := 0
+    while _has_merge_group() and safety < 100:
+        _merge_coins()
+        safety += 1
+
+func _unlock_next_world() -> void:
+    if world_index >= 2:
+        message_label.text = "Has desbloqueado todos los mundos disponibles"
+        return
+    if coins < world_unlock_cost:
+        message_label.text = "Te faltan $%.0f para el siguiente mundo" % (world_unlock_cost - coins)
+        return
+    coins -= world_unlock_cost
+    world_index += 1
+    world_unlock_cost = ceilf(world_unlock_cost * 4.0)
+    var environment_node := get_node_or_null("WorldEnvironment") as WorldEnvironment
+    if environment_node and environment_node.environment:
+        environment_node.environment.background_color = [Color("#080a10"), Color("#10102a"), Color("#21120d")][world_index]
+    message_label.text = "Nuevo mundo desbloqueado: %s" % ["Cámara gravitatoria", "Núcleo volcánico"][world_index - 1]
     _refresh_hud()
     _save_progress()
 
@@ -355,11 +467,21 @@ func _next_coin_cost() -> float:
 func _refresh_hud() -> void:
     if not is_instance_valid(coins_label):
         return
+    # Keep all parallel coin arrays aligned even after load, merge, or purchase.
+    coin_count = coin_visuals.size()
     coins_label.text = "DINERO  $%.0f  ·  MONEDAS x%d" % [coins, coin_count]
     level_label.text = "SIGUIENTE MONEDA  $%.0f" % coin_cost
+    world_label.text = "MUNDO %d · %s" % [world_index + 1, ["TALLER", "CÁMARA GRAVITATORIA", "NÚCLEO VOLCÁNICO"][world_index]]
     generate_button.text = "＋ GENERAR"
+    generate_button.disabled = coins < coin_cost
     merge_button.text = "FUSIONAR ×10"
-    merge_button.disabled = coin_count < 10
+    merge_button.disabled = not _has_merge_group()
+    upgrade_button.text = "PAD $%.0f" % bounce_upgrade_cost
+    upgrade_button.disabled = coins < bounce_upgrade_cost
+    auto_button.text = "AUTO ✓" if auto_merge_unlocked else "AUTO $%.0f" % auto_merge_cost
+    auto_button.disabled = auto_merge_unlocked or coins < auto_merge_cost
+    world_button.text = "MUNDO $%.0f" % world_unlock_cost if world_index < 2 else "MUNDOS ✓"
+    world_button.disabled = world_index >= 2 or coins < world_unlock_cost
 
 func _save_progress() -> void:
     var cfg := ConfigFile.new()
@@ -368,6 +490,13 @@ func _save_progress() -> void:
     cfg.set_value("game", "pad_level", pad_level)
     cfg.set_value("game", "coin_value", coin_value)
     cfg.set_value("game", "coin_count", coin_count)
+    cfg.set_value("game", "coin_values", coin_values)
+    cfg.set_value("game", "auto_merge_unlocked", auto_merge_unlocked)
+    cfg.set_value("game", "auto_merge_cost", auto_merge_cost)
+    cfg.set_value("game", "bounce_upgrade_level", bounce_upgrade_level)
+    cfg.set_value("game", "bounce_upgrade_cost", bounce_upgrade_cost)
+    cfg.set_value("game", "world_index", world_index)
+    cfg.set_value("game", "world_unlock_cost", world_unlock_cost)
     cfg.set_value("game", "generation_count", generation_count)
     cfg.set_value("game", "merge_count", merge_count)
     cfg.set_value("game", "coin_cost", coin_cost)
@@ -378,13 +507,27 @@ func _load_progress() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(SAVE_PATH) != OK:
         return
-    # Version 2 deliberately resets old test data so counters and economy start clean.
-    if int(cfg.get_value("game", "save_version", 0)) != SAVE_VERSION:
+    var loaded_version := int(cfg.get_value("game", "save_version", 0))
+    if loaded_version < 2 or loaded_version > SAVE_VERSION:
         return
     coins = float(cfg.get_value("game", "coins", 0.0))
     pad_level = int(cfg.get_value("game", "pad_level", 1))
     coin_value = float(cfg.get_value("game", "coin_value", 1.0))
     coin_count = maxi(1, int(cfg.get_value("game", "coin_count", 1)))
+    coin_values.clear()
+    var saved_values: Array = cfg.get_value("game", "coin_values", [])
+    if saved_values.size() == coin_count:
+        for saved_value in saved_values:
+            coin_values.append(maxf(1.0, float(saved_value)))
+    else:
+        for coin_index in range(coin_count):
+            coin_values.append(coin_value)
+    auto_merge_unlocked = bool(cfg.get_value("game", "auto_merge_unlocked", false))
+    auto_merge_cost = float(cfg.get_value("game", "auto_merge_cost", 250.0))
+    bounce_upgrade_level = maxi(0, int(cfg.get_value("game", "bounce_upgrade_level", 0)))
+    bounce_upgrade_cost = float(cfg.get_value("game", "bounce_upgrade_cost", 75.0))
+    world_index = clampi(int(cfg.get_value("game", "world_index", 0)), 0, 2)
+    world_unlock_cost = float(cfg.get_value("game", "world_unlock_cost", 500.0))
     generation_count = maxi(0, int(cfg.get_value("game", "generation_count", 0)))
     merge_count = maxi(0, int(cfg.get_value("game", "merge_count", 0)))
     var previous_coin_cost := float(cfg.get_value("game", "coin_cost", 18.0))
