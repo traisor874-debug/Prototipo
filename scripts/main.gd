@@ -17,7 +17,7 @@ const PAD_TARGET_WIDTH := 0.555 * FRAME_SCALE
 const PAD_SCALE_X := PAD_TARGET_WIDTH / (PAD_SOURCE_HALF_WIDTH * 2.0)
 const PAD_SCALE_Y := 0.34
 const PAD_SCALE_Z := 0.42
-const PAD_BOTTOM_Y := BEAM_TOP_Y
+const PAD_BOTTOM_Y := BEAM_TOP_Y - 0.04 # Lower the pad so the spring ends meet the upper edge of the bottom beam.
 const PAD_TOP_Y := PAD_BOTTOM_Y + (PAD_SOURCE_TOP_Y - PAD_SOURCE_BOTTOM_Y) * PAD_SCALE_Y * FRAME_SCALE
 const COIN_SCALE := 0.085 * FRAME_SCALE
 const COIN_RADIUS := 0.474 * COIN_SCALE
@@ -164,7 +164,7 @@ func _build_world() -> void:
     pad_visual = PAD_SCENE.instantiate() as Node3D
     pad_visual.name = "PadResortesSobreViga"
     pad_visual.scale = Vector3(PAD_SCALE_X * FRAME_SCALE, PAD_SCALE_Y * FRAME_SCALE, PAD_SCALE_Z * FRAME_SCALE)
-    # The pad's lower edge sits exactly on the top edge of the bottom crossbeam.
+    # Lowered slightly so the springs meet the upper edge of the bottom crossbeam.
     pad_visual.position = Vector3(0.0, PAD_BOTTOM_Y - PAD_SOURCE_BOTTOM_Y * PAD_SCALE_Y * FRAME_SCALE, FRONT_Z - 0.015)
     add_child(pad_visual)
 
