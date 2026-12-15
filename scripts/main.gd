@@ -360,5 +360,5 @@ func _load_progress() -> void:
     merge_count = maxi(0, int(cfg.get_value("game", "merge_count", 0)))
     var previous_coin_cost := float(cfg.get_value("game", "coin_cost", 18.0))
     var previous_spring_cost := float(cfg.get_value("game", "upgrade_cost", 18.0))
-    generation_base_cost = float(cfg.get_value("game", "generation_base_cost", maxf(18.0, maxf(previous_coin_cost, previous_spring_cost))))
+    generation_base_cost = float(cfg.get_value("game", "generation_base_cost", maxf(18.0, maxf(coins * 0.25, maxf(previous_coin_cost, previous_spring_cost)))))
     coin_cost = _next_coin_cost()
