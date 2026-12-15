@@ -29,6 +29,7 @@ const SIDE_LIMIT := FRAME_HALF_WIDTH * 0.88 - COIN_RADIUS
 const FRONT_Z := 0.19
 const MAX_SPIN := 8.0
 const SAVE_PATH := "user://bounce_coins_save.cfg"
+const SAVE_VERSION := 2
 
 var coin_visuals: Array[Node3D] = []
 var coin_positions: Array[Vector3] = []
@@ -310,7 +311,9 @@ func _merge_coins() -> void:
     for i in range(9):
         _remove_coin_visual(coin_visuals.size() - 1)
     coin_count -= 9
-    coin_value += 10.0
+    # 10 coins of value V become one coin worth their combined value plus $1.
+    # This preserves the agreed first step: 10 x $1 -> $11; next: 10 x $11 -> $111.
+    coin_value = coin_value * 10.0 + 1.0
     merge_count += 1
     coin_level = merge_count + 1
     message_label.text = "¡Fusión completa! 10 monedas se convirtieron en una de $%.0f" % coin_value
@@ -329,11 +332,12 @@ func _refresh_hud() -> void:
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
     level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
     generate_button.text = "GENERAR MONEDA  ·  $%.0f" % coin_cost
-    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % (coin_value + 10.0)
+    merge_button.text = "FUSIONAR 10  ·  RECIBES 1 DE $%.0f" % (coin_value * 10.0 + 1.0)
     merge_button.disabled = coin_count < 10
 
 func _save_progress() -> void:
     var cfg := ConfigFile.new()
+    cfg.set_value("game", "save_version", SAVE_VERSION)
     cfg.set_value("game", "coins", coins)
     cfg.set_value("game", "bounces", bounce_total)
     cfg.set_value("game", "best_combo", best_combo)
@@ -349,6 +353,9 @@ func _save_progress() -> void:
 func _load_progress() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(SAVE_PATH) != OK:
+        return
+    # Version 2 deliberately resets old test data so counters and economy start clean.
+    if int(cfg.get_value("game", "save_version", 0)) != SAVE_VERSION:
         return
     coins = float(cfg.get_value("game", "coins", 0.0))
     bounce_total = int(cfg.get_value("game", "bounces", 0))
