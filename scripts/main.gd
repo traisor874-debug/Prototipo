@@ -70,6 +70,10 @@ func _ready() -> void:
     _build_coin()
     _refresh_hud()
 
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+        _save_progress()
+
 func _physics_process(delta: float) -> void:
     if coin_visuals.is_empty():
         return
@@ -214,8 +218,14 @@ func _build_world() -> void:
     add_child(pad_visual)
 
 func _build_coin() -> void:
+    # _load_progress() restores the individual tier of every coin. Rebuild the
+    # visuals without duplicating that array, then restore each tier by index.
+    var restored_values := coin_values.duplicate()
+    coin_values.clear()
     for i in range(coin_count):
         _spawn_coin(i)
+        if restored_values.size() == coin_count:
+            coin_values[i] = maxf(1.0, float(restored_values[i]))
 
 func _spawn_coin(index: int) -> void:
     var visual := COIN_SCENE.instantiate() as Node3D
@@ -390,9 +400,12 @@ func _next_coin_cost() -> float:
 func _refresh_hud() -> void:
     if not is_instance_valid(coins_label):
         return
+    # Keep all parallel coin arrays aligned even after load, merge, or purchase.
+    coin_count = coin_visuals.size()
     coins_label.text = "DINERO  $%.0f  ·  MONEDAS x%d" % [coins, coin_count]
     level_label.text = "SIGUIENTE MONEDA  $%.0f" % coin_cost
     generate_button.text = "＋ GENERAR"
+    generate_button.disabled = coins < coin_cost
     merge_button.text = "FUSIONAR ×10"
     merge_button.disabled = not _has_merge_group()
 
