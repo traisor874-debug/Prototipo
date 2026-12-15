@@ -199,7 +199,9 @@ func _nudge_all_coins(screen_x: float) -> void:
         var velocity := coin_velocities[i]
         velocity.x = impulse
         coin_velocities[i] = velocity
-        coin_spins[i] += Vector3(0.8, 1.2, 0.6)
+        var spin := coin_spins[i]
+        spin += Vector3(0.8, 1.2, 0.6)
+        coin_spins[i] = spin
 
 func _build_hud() -> void:
     hud = CanvasLayer.new()
