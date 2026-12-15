@@ -56,6 +56,7 @@ var message_label: Label
 var generate_button: Button
 var merge_button: Button
 var coin_cost := 18.0
+var generation_base_cost := 18.0
 var auto_save_clock := 0.0
 
 func _ready() -> void:
@@ -318,7 +319,7 @@ func _merge_coins() -> void:
 
 func _next_coin_cost() -> float:
     # Each purchase is 38% more expensive; coin tier adds a softer 0.55 power cost.
-    return ceilf(18.0 * pow(1.38, float(generation_count)) * pow(maxf(coin_value, 1.0), 0.55))
+    return ceilf(generation_base_cost * pow(1.38, float(generation_count)) * pow(maxf(coin_value, 1.0), 0.55))
 
 func _refresh_hud() -> void:
     if not is_instance_valid(coins_label):
@@ -342,6 +343,7 @@ func _save_progress() -> void:
     cfg.set_value("game", "generation_count", generation_count)
     cfg.set_value("game", "merge_count", merge_count)
     cfg.set_value("game", "coin_cost", coin_cost)
+    cfg.set_value("game", "generation_base_cost", generation_base_cost)
     cfg.save(SAVE_PATH)
 
 func _load_progress() -> void:
@@ -356,4 +358,7 @@ func _load_progress() -> void:
     coin_count = maxi(1, int(cfg.get_value("game", "coin_count", 1)))
     generation_count = maxi(0, int(cfg.get_value("game", "generation_count", 0)))
     merge_count = maxi(0, int(cfg.get_value("game", "merge_count", 0)))
+    var previous_coin_cost := float(cfg.get_value("game", "coin_cost", 18.0))
+    var previous_spring_cost := float(cfg.get_value("game", "upgrade_cost", 18.0))
+    generation_base_cost = float(cfg.get_value("game", "generation_base_cost", maxf(18.0, maxf(previous_coin_cost, previous_spring_cost))))
     coin_cost = _next_coin_cost()
