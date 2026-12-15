@@ -76,16 +76,11 @@ func _physics_process(delta: float) -> void:
         var spin := coin_spins[i]
         velocity.y -= GRAVITY * delta
         position += velocity * delta
-        if position.x < -SIDE_LIMIT:
-            position.x = -SIDE_LIMIT
-            velocity.x = absf(velocity.x) * 0.78
-            spin.z += 0.45
-        elif position.x > SIDE_LIMIT:
-            position.x = SIDE_LIMIT
-            velocity.x = -absf(velocity.x) * 0.78
-            spin.z -= 0.45
+        # No hay colision en las vigas laterales: solo rebota dentro del ancho real del pad central.
+        # Dejamos el margen de radio de moneda para exigir contacto completo con la superficie.
+        var over_active_pad := absf(position.x) <= (PAD_TARGET_WIDTH * 0.5 - COIN_RADIUS)
         position.z = FRONT_Z
-        if velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y:
+        if over_active_pad and velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y:
             position.y = PAD_TOP_Y + COIN_RADIUS
             var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
             velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
@@ -96,6 +91,7 @@ func _physics_process(delta: float) -> void:
             reward_total += coin_value
             _show_bounce_reward(position, coin_value)
             pad_flash = 0.16
+        # Si cae por una zona sin pad, se reinicia sin otorgar rebote ni dinero.
         if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
             position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
             velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
