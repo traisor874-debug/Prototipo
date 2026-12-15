@@ -32,12 +32,13 @@ const SIDE_LIMIT := FRAME_HALF_WIDTH * 0.88 - COIN_RADIUS
 const FRONT_Z := 0.19
 const MAX_SPIN := 8.0
 const SAVE_PATH := "user://bounce_coins_save.cfg"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 
 var coin_visuals: Array[Node3D] = []
 var coin_positions: Array[Vector3] = []
 var coin_velocities: Array[Vector3] = []
 var coin_spins: Array[Vector3] = []
+var coin_values: Array[float] = []
 var pad_visual: Node3D
 var bounce_total := 0
 var coins := 0.0
@@ -72,47 +73,50 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
     if coin_visuals.is_empty():
         return
+    # Fixed substeps reduce tunnelling through the narrow diagonal beams during
+    # frame spikes. Rendering remains frame-rate independent.
+    var substeps := maxi(1, ceili(delta / (1.0 / 120.0)))
+    var step_delta := delta / float(substeps)
     var reward_total := 0.0
     for i in range(coin_visuals.size()):
         var velocity := coin_velocities[i]
         var position := coin_positions[i]
         var spin := coin_spins[i]
-        velocity.y -= GRAVITY * delta
-        position += velocity * delta
-        # Las vigas del marco sí son superficies físicas, pero nunca dan recompensa.
-        var beam_hit := _resolve_frame_beam_collision(position, velocity)
-        position = beam_hit.position
-        velocity = beam_hit.velocity
-        # El pad solo ocupa su anchura visual real; las vigas laterales no cuentan como pad.
-        var over_active_pad := absf(position.x) <= (PAD_WORLD_WIDTH * 0.5 - COIN_RADIUS)
-        position.z = FRONT_Z
-        var reached_pad_plane := velocity.y < 0.0 and position.y - COIN_RADIUS <= PAD_TOP_Y
-        if reached_pad_plane and over_active_pad:
-            # El plano del pad solo puede activar el rebote dentro de su huella visual.
-            # Fuera de esa anchura, la moneda sigue su trayectoria y puede contactar
-            # las vigas diagonales; nunca debe reiniciarse por cruzar este plano.
-            position.y = PAD_TOP_Y + COIN_RADIUS
-            var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
-            velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
-            velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
-            velocity.z = 0.0
-            spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
-            spin = spin.limit_length(MAX_SPIN)
-            reward_total += coin_value
-            _show_bounce_reward(position, coin_value)
-            pad_flash = 0.16
-        if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
-            position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
-            velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
-            spin = Vector3(2.6, 1.7, 2.2)
+        for step in range(substeps):
+            var previous_y := position.y
+            velocity.y -= GRAVITY * step_delta
+            position += velocity * step_delta
+            var beam_hit := _resolve_frame_beam_collision(position, velocity)
+            position = beam_hit.position
+            velocity = beam_hit.velocity
+            position.z = FRONT_Z
+            var over_active_pad := absf(position.x) <= PAD_WORLD_WIDTH * 0.5 + COIN_RADIUS
+            var crossed_pad_top := velocity.y < 0.0 and previous_y - COIN_RADIUS > PAD_TOP_Y and position.y - COIN_RADIUS <= PAD_TOP_Y
+            if crossed_pad_top and over_active_pad:
+                position.y = PAD_TOP_Y + COIN_RADIUS
+                var height_ratio := pad_rng.randf_range(MIN_BOUNCE_HEIGHT, MAX_BOUNCE_HEIGHT)
+                velocity.y = sqrt(2.0 * GRAVITY * ARENA_HEIGHT * height_ratio)
+                velocity.x = clampf(velocity.x + pad_rng.randf_range(-0.10, 0.10), -0.34, 0.34)
+                velocity.z = 0.0
+                spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
+                spin = spin.limit_length(MAX_SPIN)
+                reward_total += coin_values[i]
+                _show_bounce_reward(position, coin_values[i])
+                pad_flash = 0.16
+            # A coin that missed the visible pad can fall out of the arena. This is
+            # recovery only; it never awards money and is not used for beam contact.
+            if position.y < FRAME_BOTTOM_Y - 0.30 or absf(position.x) > FRAME_HALF_WIDTH + 0.35:
+                position = Vector3(randf_range(-0.18, 0.18), PAD_TOP_Y + ARENA_HEIGHT * randf_range(0.48, 0.72), FRONT_Z)
+                velocity = Vector3(randf_range(-0.12, 0.12), -0.08, 0.0)
+                spin = Vector3(2.6, 1.7, 2.2)
         coin_positions[i] = position
         coin_velocities[i] = velocity
-        coin_spins[i] = spin
+        coin_spins[i] = spin.lerp(Vector3.ZERO, delta * 0.045)
         coin_visuals[i].position = position
         coin_visuals[i].rotation += spin * delta
-        coin_spins[i] = spin.lerp(Vector3.ZERO, delta * 0.045)
     if reward_total > 0.0:
         coins += reward_total
+        bounce_total += 1
         _refresh_hud()
         _save_progress()
     if pad_flash > 0.0:
@@ -125,7 +129,7 @@ func _physics_process(delta: float) -> void:
     if auto_save_clock >= 8.0:
         auto_save_clock = 0.0
         _save_progress()
- 
+
 func _resolve_frame_beam_collision(position: Vector3, velocity: Vector3) -> Dictionary:
     var x_outer := 0.495 * FRAME_SCALE
     var y_vertical_bottom := -0.365 * FRAME_SCALE
@@ -224,6 +228,7 @@ func _spawn_coin(index: int) -> void:
     coin_positions.append(Vector3(x, y, FRONT_Z))
     coin_velocities.append(Vector3(randf_range(-0.12, 0.12), -0.08, 0.0))
     coin_spins.append(Vector3(randf_range(1.4, 3.0), randf_range(1.0, 2.2), randf_range(1.4, 2.8)))
+    coin_values.append(coin_value)
     visual.position = coin_positions.back()
 
 func _remove_coin_visual(index: int) -> void:
@@ -234,6 +239,7 @@ func _remove_coin_visual(index: int) -> void:
     coin_positions.remove_at(index)
     coin_velocities.remove_at(index)
     coin_spins.remove_at(index)
+    coin_values.remove_at(index)
 
 func _build_hud() -> void:
     hud = CanvasLayer.new()
@@ -332,19 +338,39 @@ func _generate_coin() -> void:
     _save_progress()
 
 func _merge_coins() -> void:
-    if coin_count < 10:
+    # Find a real group of ten coins with exactly the same tier. A global
+    # counter is not enough once the player owns coins from different fusions.
+    var groups: Dictionary = {}
+    for value in coin_values:
+        var key := str(snappedf(value, 0.001))
+        groups[key] = int(groups.get(key, 0)) + 1
+    var selected_value := 0.0
+    for key in groups.keys():
+        if int(groups[key]) >= 10:
+            selected_value = float(key)
+            break
+    if selected_value <= 0.0:
         message_label.text = "Necesitas 10 monedas del mismo valor para fusionar"
         return
-    for i in range(9):
-        _remove_coin_visual(coin_visuals.size() - 1)
-    coin_count -= 9
-    # 10 coins of value V become one coin worth their combined value plus $1.
-    # This preserves the agreed first step: 10 x $1 -> $11; next: 10 x $11 -> $111.
-    coin_value = coin_value * 10.0 + 1.0
+    var matching_indices: Array[int] = []
+    for i in range(coin_values.size()):
+        if is_equal_approx(coin_values[i], selected_value):
+            matching_indices.append(i)
+            if matching_indices.size() == 10:
+                break
+    var keep_index := matching_indices[0]
+    var merged_value := selected_value * 10.0 + 1.0
+    for j in range(matching_indices.size() - 1, 0, -1):
+        _remove_coin_visual(matching_indices[j])
+        if matching_indices[j] < keep_index:
+            keep_index -= 1
+    coin_values[keep_index] = merged_value
+    coin_count = coin_visuals.size()
+    coin_value = maxf(coin_value, merged_value)
     merge_count += 1
-    coin_level = merge_count + 1
+    coin_level = maxi(coin_level, merge_count + 1)
     coin_cost = _next_coin_cost()
-    message_label.text = "¡Fusión completa! 10 monedas se convirtieron en una de $%.0f" % coin_value
+    message_label.text = "¡Fusión completa! 10 monedas de $%.0f → $%.0f" % [selected_value, merged_value]
     _refresh_hud()
     _save_progress()
 
@@ -368,6 +394,7 @@ func _save_progress() -> void:
     cfg.set_value("game", "pad_level", pad_level)
     cfg.set_value("game", "coin_value", coin_value)
     cfg.set_value("game", "coin_count", coin_count)
+    cfg.set_value("game", "coin_values", coin_values)
     cfg.set_value("game", "generation_count", generation_count)
     cfg.set_value("game", "merge_count", merge_count)
     cfg.set_value("game", "coin_cost", coin_cost)
@@ -378,13 +405,21 @@ func _load_progress() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(SAVE_PATH) != OK:
         return
-    # Version 2 deliberately resets old test data so counters and economy start clean.
-    if int(cfg.get_value("game", "save_version", 0)) != SAVE_VERSION:
+    var loaded_version := int(cfg.get_value("game", "save_version", 0))
+    if loaded_version < 2 or loaded_version > SAVE_VERSION:
         return
     coins = float(cfg.get_value("game", "coins", 0.0))
     pad_level = int(cfg.get_value("game", "pad_level", 1))
     coin_value = float(cfg.get_value("game", "coin_value", 1.0))
     coin_count = maxi(1, int(cfg.get_value("game", "coin_count", 1)))
+    coin_values.clear()
+    var saved_values: Array = cfg.get_value("game", "coin_values", [])
+    if saved_values.size() == coin_count:
+        for saved_value in saved_values:
+            coin_values.append(maxf(1.0, float(saved_value)))
+    else:
+        for coin_index in range(coin_count):
+            coin_values.append(coin_value)
     generation_count = maxi(0, int(cfg.get_value("game", "generation_count", 0)))
     merge_count = maxi(0, int(cfg.get_value("game", "merge_count", 0)))
     var previous_coin_cost := float(cfg.get_value("game", "coin_cost", 18.0))
