@@ -303,7 +303,7 @@ func _refresh_hud() -> void:
     bounce_label.text = "REBOTES  %d" % bounce_total
     combo_label.text = "RACHA  x%d  ·  RÉCORD %d" % [combo, best_combo]
     level_label.text = "VALOR POR MONEDA  $%.0f" % coin_value
-    generate_button.text = "＋ GENERAR  $%.0f" % coin_cost
+    generate_button.text = "＋ GENERAR"
     merge_button.text = "FUSIONAR ×10"
     merge_button.disabled = coin_count < 10
 
