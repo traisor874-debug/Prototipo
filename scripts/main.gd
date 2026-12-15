@@ -90,7 +90,7 @@ func _physics_process(delta: float) -> void:
             position = beam_hit.position
             velocity = beam_hit.velocity
             position.z = FRONT_Z
-            var over_active_pad := absf(position.x) <= PAD_WORLD_WIDTH * 0.5 + COIN_RADIUS
+            var over_active_pad := absf(position.x) <= PAD_WORLD_WIDTH * 0.5
             var crossed_pad_top := velocity.y < 0.0 and previous_y - COIN_RADIUS > PAD_TOP_Y and position.y - COIN_RADIUS <= PAD_TOP_Y
             if crossed_pad_top and over_active_pad:
                 position.y = PAD_TOP_Y + COIN_RADIUS
@@ -101,6 +101,7 @@ func _physics_process(delta: float) -> void:
                 spin += Vector3(pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4), pad_rng.randf_range(-1.4, 1.4))
                 spin = spin.limit_length(MAX_SPIN)
                 reward_total += coin_values[i]
+                bounce_total += 1
                 _show_bounce_reward(position, coin_values[i])
                 pad_flash = 0.16
             # A coin that missed the visible pad can fall out of the arena. This is
@@ -116,7 +117,6 @@ func _physics_process(delta: float) -> void:
         coin_visuals[i].rotation += spin * delta
     if reward_total > 0.0:
         coins += reward_total
-        bounce_total += 1
         _refresh_hud()
         _save_progress()
     if pad_flash > 0.0:
@@ -337,6 +337,15 @@ func _generate_coin() -> void:
     _refresh_hud()
     _save_progress()
 
+func _has_merge_group() -> bool:
+    var counts: Dictionary = {}
+    for value in coin_values:
+        var key := str(snappedf(value, 0.001))
+        counts[key] = int(counts.get(key, 0)) + 1
+        if int(counts[key]) >= 10:
+            return true
+    return false
+
 func _merge_coins() -> void:
     # Find a real group of ten coins with exactly the same tier. A global
     # counter is not enough once the player owns coins from different fusions.
@@ -385,7 +394,7 @@ func _refresh_hud() -> void:
     level_label.text = "SIGUIENTE MONEDA  $%.0f" % coin_cost
     generate_button.text = "＋ GENERAR"
     merge_button.text = "FUSIONAR ×10"
-    merge_button.disabled = coin_count < 10
+    merge_button.disabled = not _has_merge_group()
 
 func _save_progress() -> void:
     var cfg := ConfigFile.new()
