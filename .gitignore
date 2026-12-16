@@ -1,0 +1,17 @@
+# Godot 4
+.godot/
+android/
+*.tmp
+
+# Builds y exportaciones locales
+build/
+export/
+*.apk
+*.aab
+*.keystore
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
