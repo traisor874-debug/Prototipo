@@ -1,6 +1,2 @@
 .godot/
-build/
 *.tmp
-# Los .glb binarios se guardan como texto base64 (*.glb.b64) y se
-# decodifican antes de importar; el .glb decodificado no se versiona.
-assets/*.glb
