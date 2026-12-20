@@ -1,46 +1,64 @@
-# Bounce Coins
+# Descenso Infinito — prototipo Godot v0
 
-Juego incremental activo en 3D vertical, hecho en **Godot 4.4.1** con modelos GLB originales. Las monedas corona rebotan dentro de una jaula metálica sobre una plataforma de resortes: cada rebote paga dinero, y tú participas con pulsos que encadenan combo.
+Primer prototipo jugable para Android/web: 2.5D lateral con los modelos 3D de
+la escena de prueba de Blender. Se prueba en vista previa web desde el
+celular y el APK se reserva para hitos.
 
-## Cómo jugar
+**Vista previa jugable:** https://traisor874-debug.github.io/Prototipo/
+(se publica sola con GitHub Actions en cada push a `main`).
 
-- **Pulso:** toca/clica la arena o pulsa **Espacio**. Paga al instante, impulsa las monedas y suma combo si encadenas pulsos en menos de 2,5 s (hasta x3 de recompensa de pulso).
-- **Rebotes:** cada moneda que cae sobre el pad paga su valor multiplicado por el nivel del pad y el mundo actual.
-- **Generar moneda:** cuesta desde $10 (crece x1.22 por compra) y siempre nace valiendo $1. Máximo 40 monedas en la arena.
-- **Fusionar:** 10 monedas del mismo valor se convierten en una que vale **x12**. Los tiers se distinguen por tamaño y color. La **auto-fusión** ($200, permanente) lo hace sola.
-- **Mejorar pad:** +25 % de recompensa por nivel (costo desde $40, crece x1.55).
-- **Mundos:** Cámara gravitatoria ($400, ingresos x2) y Núcleo volcánico ($4.000, ingresos x4), cada uno con su tema visual.
-- **Objetivos:** siempre hay una meta visible con recompensa en dinero.
-- **Offline:** al volver, ganas el 50 % de tu ingreso estimado por el tiempo ausente (mínimo 2 min, tope 8 h).
-- **Sonido:** efectos sintetizados sin assets externos; se puede silenciar. Hay botón de reinicio de partida con confirmación.
-
-El progreso se guarda automáticamente en el dispositivo/navegador (guardado v5; las partidas v2–v4 se migran sin perder dinero, monedas ni mejoras).
+## Qué se puede hacer en v0
+- Caminar y saltar entre la repisa principal, el puente y el campamento.
+- Bajar por la cuerda a la repisa inferior y volver a subir.
+- Recoger 8 cristales (mochila máxima: 6; cada cristal vale 10 minerales).
+- La batería de la lámpara baja en 3 minutos; sin luz te rescatan y pierdes
+  la mitad del botín no asegurado.
+- Extraer en el campamento asegura minerales, muestra resultados y permite
+  iniciar una nueva expedición.
+- Guardado local: total asegurado, mejor profundidad y expediciones.
 
 ## Controles
+- Táctil: ◀ ▶ para moverte, SALTO y ACCIÓN. En la cuerda, SALTO sube y
+  ACCIÓN baja; en el campamento, ACCIÓN extrae.
+- Teclado: A/D o flechas, Espacio/W salto, S bajar por la cuerda, E acción.
 
-| Acción | Control |
-| --- | --- |
-| Pulso + combo | Tocar/clic en la arena, o Espacio |
-| Comprar / fusionar / mejorar | Botones inferiores (muestran costo y efecto) |
-| Sonido y reinicio | Fila inferior de opciones |
+## Estructura (pensada para leer el código y portar a Unity)
+- `scripts/main.gd` — nivel, cámara, HUD, extracción, guardado, prueba automática.
+- `scripts/player.gd` — movimiento 2.5D, cuerda, lámpara, animación por código.
+- `scripts/crystal.gd` — cristal coleccionable facetado con emisión violeta.
+- `scripts/materials.gd` — repinta materiales del glTF con la paleta del juego.
+- `scripts/save_data.gd` — guardado JSON simple.
+- `data/balance.json` — velocidad, salto, mochila, batería, valores.
+- `data/level.json` — colisiones de repisas/puente, cuerda, campamento, cristales.
+- `assets/entorno.glb.b64` / `assets/explorador.glb.b64` — modelos 3D
+  exportados de Blender, guardados como texto base64 (ver abajo).
 
-## Estructura
+## Assets binarios (.glb en base64)
+Los modelos `.glb` se versionan como texto `*.glb.b64` para poder subirlos
+sin binarios. Antes de abrir el proyecto en Godot hay que decodificarlos:
 
-- `scenes/main.tscn` — escena principal (Node3D + script).
-- `scripts/main.gd` — lógica completa: física personalizada con substeps, economía, objetivos, HUD, sonido y guardado.
-- `assets/models/` — modelos GLB originales: `marco_metalico.glb`, `moneda_corona.glb`, `plataforma_resortes.glb`.
-- `tests/logic_test.gd` — comprobación automática de las fórmulas de balance.
-- `docs/GAME_DESIGN.md` — análisis de diseño, balance y roadmap.
+```bash
+for f in assets/*.glb.b64; do base64 -d "$f" > "${f%.b64}"; done
+```
 
-## Desarrollo y builds
+Eso genera `assets/entorno.glb` y `assets/explorador.glb` (ignorados por
+git). El workflow de GitHub Actions hace este paso solo antes de exportar.
+Si cambias un modelo, vuelve a codificarlo:
+`base64 -w 76 assets/entorno.glb > assets/entorno.glb.b64`.
 
-- Godot **4.4.1**, viewport vertical **720 × 1280**, renderer GL Compatibility.
-- Validación local:
-  ```bash
-  godot --headless --editor --path . --quit
-  godot --headless --path . --script res://tests/logic_test.gd
-  godot --headless --path . --quit-after 300
-  ```
-- **CI:** el workflow `validate.yml` corre import + tests + arranque headless en cada pull request.
-- **Web:** el workflow `web-preview.yml` exporta y publica la vista previa en GitHub Pages al hacer push a `main`.
-- **Android:** el workflow `android-apk.yml` genera el APK (push a `main` o manual).
+## Correr y exportar
+- Editor: decodificar los assets (arriba), abrir la carpeta como proyecto
+  Godot 4.4 y pulsar Play.
+- Prueba automática: `godot --headless --path . -- test`
+- Web: preset "Web" en `export_presets.cfg`, salida `build/web/index.html`.
+  Exportación sin hilos (`thread_support=false`) para poder servirse en
+  cualquier hosting estático sin cabeceras especiales.
+- Android: pendiente de hito; requerirá plantillas + SDK y firma de prueba.
+
+## Limitaciones honestas
+- Es v0 de validación, no arte final: el explorador no tiene rig ni animación
+  esquelética; se anima por código (giro, balanceo, inclinación).
+- Los materiales del entorno vienen del glTF procedural de Blender, sin
+  texturas pintadas; la iluminación de Godot difiere del render de Blender.
+- Un solo tramo de sima (3 repisas + puente), sin enemigos, mejoras ni capas
+  nuevas todavía. La vista previa web rinde menos que el APK nativo.

@@ -1,0 +1,23 @@
+{
+  "_comentario": "Balance del prototipo. Edita estos números sin tocar el código; al portar a Unity este JSON se reutiliza tal cual.",
+  "jugador": {
+    "velocidad": 4.2,
+    "salto": 7.2,
+    "gravedad": 18.0,
+    "velocidad_cuerda": 2.6
+  },
+  "mochila": {
+    "capacidad_cristales": 6,
+    "valor_por_cristal": 10
+  },
+  "lampara": {
+    "bateria_segundos": 180,
+    "bateria_rescate": 50
+  },
+  "profundidad": {
+    "metros_por_unidad": 3.0
+  },
+  "rescate": {
+    "fraccion_botin_perdido": 0.5
+  }
+}
