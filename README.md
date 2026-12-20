@@ -35,20 +35,15 @@ celular y el APK se reserva para hitos.
 
 ## Assets binarios (.glb en base64)
 Los modelos `.glb` se versionan como texto `*.glb.b64` para poder subirlos
-sin binarios. Antes de abrir el proyecto en Godot hay que decodificarlos:
-
-```bash
-for f in assets/*.glb.b64; do base64 -d "$f" > "${f%.b64}"; done
-```
-
-Eso genera `assets/entorno.glb` y `assets/explorador.glb` (ignorados por
-git). El workflow de GitHub Actions hace este paso solo antes de exportar.
-Si cambias un modelo, vuelve a codificarlo:
-`base64 -w 76 assets/entorno.glb > assets/entorno.glb.b64`.
+al repositorio sin binarios. No hay que decodificar nada a mano:
+`scripts/cargador_modelos.gd` los decodifica en memoria al arrancar y
+genera la escena con `GLTFDocument`, igual en editor, web y Android.
+Si cambias un modelo en Blender, vuelve a codificarlo:
+`base64 -w 76 assets/entorno.glb > assets/entorno.glb.b64`
+(el `.glb` suelto está ignorado por git).
 
 ## Correr y exportar
-- Editor: decodificar los assets (arriba), abrir la carpeta como proyecto
-  Godot 4.4 y pulsar Play.
+- Editor: abrir la carpeta como proyecto Godot 4.4 y pulsar Play.
 - Prueba automática: `godot --headless --path . -- test`
 - Web: preset "Web" en `export_presets.cfg`, salida `build/web/index.html`.
   Exportación sin hilos (`thread_support=false`) para poder servirse en

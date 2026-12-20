@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const Materials := preload("res://scripts/materials.gd")
+const Modelos := preload("res://scripts/cargador_modelos.gd")
 ## Explorador 2.5D: se mueve solo en el plano X/Y (z fijo en 0).
 ## Controles: A/D o flechas, Espacio/W salto, S bajar por cuerda, E acción.
 ## Los botones táctiles escriben en las variables `tactil_*` desde main.gd.
@@ -37,8 +38,7 @@ func _ready() -> void:
 	forma.position.y = 0.85
 	add_child(forma)
 	# Modelo del explorador exportado de Blender (sin rig: se anima por código).
-	var escena: PackedScene = load("res://assets/explorador.glb")
-	_visual = escena.instantiate()
+	_visual = Modelos.cargar("res://assets/explorador.glb.b64")
 	add_child(_visual)
 	Materials.aplicar(_visual)
 	# Lámpara cálida protagonista, apunta hacia donde mira.

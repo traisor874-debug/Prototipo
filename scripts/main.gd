@@ -1,13 +1,14 @@
 extends Node3D
 ## Descenso Infinito v0 — escena principal.
 ## Construye el nivel desde data/level.json, reutiliza el entorno de Blender
-## (assets/entorno.glb) y coordina jugador, cristales, HUD, extracción y guardado.
+## (assets/entorno.glb.b64) y coordina jugador, cristales, HUD, extracción y guardado.
 ## La lógica de balance vive en data/balance.json para portar fácil a Unity.
 
 const SaveData := preload("res://scripts/save_data.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const CrystalScript := preload("res://scripts/crystal.gd")
 const Materials := preload("res://scripts/materials.gd")
+const Modelos := preload("res://scripts/cargador_modelos.gd")
 
 var balance: Dictionary
 var nivel: Dictionary
@@ -104,8 +105,7 @@ func _crear_ambiente() -> void:
 
 func _crear_entorno() -> void:
 	# Entorno completo de la escena de prueba de Blender, sin explorador.
-	var escena: PackedScene = load("res://assets/entorno.glb")
-	var entorno := escena.instantiate()
+	var entorno := Modelos.cargar("res://assets/entorno.glb.b64")
 	entorno.name = "EntornoBlender"
 	add_child(entorno)
 	Materials.aplicar(entorno)
