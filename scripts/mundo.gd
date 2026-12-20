@@ -126,7 +126,7 @@ func _cartel(padre: Node3D, texto: String, posicion: Vector3,
 # Plataforma jugable: modelo `plataforma` escalado (origen en la superficie
 # superior, ~4 de ancho) + colisión de una vía para poder trepar a través.
 func _plataforma(padre: Node3D, centro_x: float, y: float, ancho: float,
-		zona: int, registrar: bool = true) -> void:
+		zona: int, registrar: bool = true, es_rellano: bool = false) -> void:
 	var modelo := _modelo(padre, "plataforma", Vector3(centro_x, y, 0),
 		Vector3(ancho / 4.0, 1.3, 1.2))
 	modelo.rotation.y = PI if rng.randf() < 0.5 else 0.0
@@ -141,9 +141,18 @@ func _plataforma(padre: Node3D, centro_x: float, y: float, ancho: float,
 			Vector3(1.2, 0.8, 0.7) * rng.randf_range(0.7, 1.15), rng.randf() * TAU)
 		_tintar_suave(fragmento, factores[zona].darkened(0.15))
 	if registrar:
-		datos["plataformas"].append({"x": centro_x, "y": y, "ancho": ancho, "zona": zona})
+		datos["plataformas"].append({"x": centro_x, "y": y, "ancho": ancho,
+			"zona": zona, "es_rellano": es_rellano})
 
-func _cuerda(padre: Node3D, x: float, y_arriba: float, y_abajo: float) -> void:
+# Punto seguro para apoyar al jugador al coronar/bajar una cuerda: la x de
+# la cuerda recortada dentro de la repisa destino con 0.7 m de margen.
+func _ancla(x_cuerda: float, centro: float, y: float, ancho: float) -> Vector3:
+	var mitad := ancho * 0.5 - 0.7
+	return Vector3(clampf(x_cuerda, centro - mitad, centro + mitad), y, 0)
+
+func _cuerda(padre: Node3D, x: float, y_arriba: float, y_abajo: float,
+		ancla_arriba: Vector3, ancla_abajo: Vector3,
+		tipo: String = "normal") -> void:
 	# La cuerda del contrato mide 6 y cuelga desde su origen.
 	var largo := y_arriba - y_abajo
 	var modelo := _modelo(padre, "cuerda", Vector3(x, y_arriba + 0.15, -0.28),
@@ -152,7 +161,15 @@ func _cuerda(padre: Node3D, x: float, y_arriba: float, y_abajo: float) -> void:
 	# Anclaje: roca pequeña en lo alto.
 	_modelo(padre, "roca", Vector3(x, y_arriba, -0.55), Vector3.ONE * 0.45,
 		rng.randf() * TAU)
-	datos["cuerdas"].append({"x": x, "y_arriba": y_arriba, "y_abajo": y_abajo})
+	# ancla_arriba/ancla_abajo: punto exacto sobre la repisa de cada extremo
+	# (siempre dentro de una plataforma pisable). direccion_mantle: hacia
+	# el centro de la repisa superior (0 si la cuerda ya cae en el centro).
+	var direccion_mantle := signf(ancla_arriba.x - x)
+	if direccion_mantle == 0.0:
+		direccion_mantle = signf(ancla_abajo.x - x)
+	datos["cuerdas"].append({"x": x, "y_arriba": y_arriba, "y_abajo": y_abajo,
+		"ancla_arriba": ancla_arriba, "ancla_abajo": ancla_abajo,
+		"direccion_mantle": direccion_mantle, "tipo": tipo})
 
 func _veta(padre: Node3D, posicion: Vector3, mineral: String, zona: int) -> void:
 	var modelo := _modelo(padre, "veta", posicion,
@@ -350,7 +367,14 @@ static func _tintar_suave(raiz: Node, factor: Color) -> void:
 func _paredes(padre: Node3D) -> void:
 	_colision(padre, Vector3(-ANCHO_SIMA - 1.0, -115, 0), Vector3(2, 250, 6))
 	_colision(padre, Vector3(ANCHO_SIMA + 1.0, -115, 0), Vector3(2, 250, 6))
-	_colision(padre, Vector3(0, -231.5, 0), Vector3(40, 3, 8))  # fondo de la sima
+	# Fondo de la sima: superficie en y=-229.2, solo 1.2 m bajo la última
+	# repisa (-228) para poder saltar de vuelta (salto máx. ≈1.85 m).
+	# Antes estaba en -230 y caer ahí era una trampa sin salida.
+	_colision(padre, Vector3(0, -230.7, 0), Vector3(40, 3, 8))
+	_caja(padre, Vector3(0, -229.7, 0), Vector3(31, 1.0, 3.2),
+		TINTES_ZONA[3].darkened(0.25))
+	datos["plataformas"].append({"x": 0.0, "y": -229.2, "ancho": 30.0,
+		"zona": 3, "es_rellano": false, "es_fondo": true})
 	# Marco de cueva cercano: paredes esculpidas a ambos lados del plano
 	# jugable, ligeramente por detrás, que encuadran la sima.
 	for lado in [-1.0, 1.0]:
@@ -368,15 +392,21 @@ func _paredes(padre: Node3D) -> void:
 
 # ---------------------------------------------------------------- superficie y repisas
 func _superficie(padre: Node3D) -> void:
-	# Dos tramos con un hueco (x -4..-1) para bajar a la sima.
+	# Dos tramos con un hueco estrecho (x -4..-3) para bajar a la sima.
+	# El tramo derecho llega hasta x=-3 para que la primera cuerda
+	# (x=-2.5) cuelgue SOBRE plataforma: antes colgaba sobre el hueco
+	# (x -4..-1) y coronarla era caer de vuelta a la sima.
 	_plataforma(padre, -9.5, 0.0, 11.0, 0)
-	_plataforma(padre, 7.0, 0.0, 16.0, 0)
+	_plataforma(padre, 6.0, 0.0, 18.0, 0)
+	# Rellano de seguridad bajo la boca: recoge la caída por el hueco y
+	# permite saltar de vuelta a la superficie (1.45 m < salto de 1.85 m).
+	_plataforma(padre, -2.5, -1.45, 3.6, 0, true, true)
 	# Puente decorativo sobre el hueco, desplazado al fondo.
-	var puente := _modelo(padre, "puente", Vector3(-2.5, 0.05, -1.9),
+	var puente := _modelo(padre, "puente", Vector3(-3.5, 0.05, -1.9),
 		Vector3(1.1, 1.0, 1.0))
 	puente.rotation.y = 0.0
 	_cartel(padre, "Campamento base", Vector3(9.5, 3.4, 0), Color(1, 0.85, 0.55))
-	_cartel(padre, "↓ La sima te espera ↓", Vector3(-2.5, 2.2, 0),
+	_cartel(padre, "↓ La sima te espera ↓", Vector3(-3.5, 2.2, 0),
 		Color(0.75, 0.95, 1.0), 44)
 	# Vetas de tutorial y plantas de superficie.
 	_veta(padre, Vector3(2.2, 0, -0.4), "cobre", 0)
@@ -389,7 +419,10 @@ func _superficie(padre: Node3D) -> void:
 func _repisas(padre: Node3D) -> void:
 	var fila := 0
 	var y := -PASO_FILAS
-	var centro_anterior := -2.5  # hueco de superficie
+	# La primera cuerda baja desde el tramo derecho de la superficie
+	# (centro 6, ancho 18: x -3..15), no desde el hueco.
+	var centro_anterior := 6.0
+	var ancho_anterior := 18.0
 	var y_anterior := 0.0
 	while y >= -228.0:
 		var zona := EconomiaScript.zona_de_profundidad(-y)
@@ -401,18 +434,37 @@ func _repisas(padre: Node3D) -> void:
 			centro = 0.0
 			ancho = 24.0 if es_nucleo else 20.0
 		_plataforma(padre, centro, y, ancho, zona)
-		# Cuerda desde la repisa anterior hasta esta.
+		# Cuerda desde la repisa anterior hasta esta. La x queda a ≤4.2 m
+		# del centro anterior (margen ≥1.05 m al borde) y sobre la repisa
+		# destino: ambos extremos siempre tienen plataforma pisable.
 		var x_cuerda := clampf(centro, centro_anterior - 4.2, centro_anterior + 4.2)
 		if y_anterior == 0.0:
 			x_cuerda = -2.5
+		var ancla_arriba := _ancla(x_cuerda, centro_anterior, y_anterior, ancho_anterior)
+		var ancla_abajo := _ancla(x_cuerda, centro, y, ancho)
 		if es_campamento:
-			# La barrera está 4 m sobre el campamento: cuerda en dos tramos.
-			_cuerda(padre, x_cuerda, y_anterior, y + 4.0)
-			_cuerda(padre, x_cuerda, y + 4.0, y)
+			# La barrera está 4 m sobre el campamento (y+4): cuerda en dos
+			# tramos unidos por un rellano pisable 0.8 m BAJO la barrera
+			# (y+3.2). Antes los tramos se unían en el aire en y+4 y subir
+			# desde el campamento era imposible (coronar = caer). El
+			# rellano queda bajo la barrera para no saltarse el requisito
+			# de zona: desde él, la cuerda superior sigue bloqueada.
+			# Rellano a y+1.8 (no y+3.2): la cápsula mide ~1.57 m y el
+			# fondo de la barrera está a y+2.8; más alto, la cabeza
+			# chocaba con la barrera y coronar la cuerda era imposible.
+			var y_rellano := y + 1.8
+			_plataforma(padre, 0.0, y_rellano, 5.0, zona, true, true)
+			var ancla_rellano := _ancla(x_cuerda, 0.0, y_rellano, 5.0)
+			_cuerda(padre, x_cuerda, y_anterior, y_rellano,
+				ancla_arriba, ancla_rellano, "campamento_superior")
+			_cuerda(padre, x_cuerda, y_rellano, y,
+				ancla_rellano, ancla_abajo, "campamento_inferior")
 		else:
-			_cuerda(padre, x_cuerda, y_anterior, y)
+			_cuerda(padre, x_cuerda, y_anterior, y, ancla_arriba, ancla_abajo,
+				"superficie" if y_anterior == 0.0 else "normal")
 		_decorar_repisa(padre, centro, y, ancho, zona, fila, es_campamento or es_nucleo)
 		centro_anterior = centro
+		ancho_anterior = ancho
 		y_anterior = y
 		fila += 1
 		y -= PASO_FILAS
@@ -653,7 +705,8 @@ func _barreras(padre: Node3D) -> void:
 		var raiz := Node3D.new()
 		raiz.name = "BarreraZona%d" % destino
 		padre.add_child(raiz)
-		var cuerpo := _colision(raiz, Vector3(0, y - 0.6, 0), Vector3(31, 1.2, 3.2))
+		# Colisión fina: deja paso de cabeza sobre el rellano del campamento.
+		var cuerpo := _colision(raiz, Vector3(0, y - 0.25, 0), Vector3(31, 0.5, 3.2))
 		var x := -14.0
 		while x < 15.0:
 			var roca := _modelo(raiz, "roca", Vector3(x, y - 0.15, rng.randf_range(-0.7, 0.4)),
@@ -679,7 +732,9 @@ func _reliquias(padre: Node3D) -> void:
 	for sitio in sitios:
 		var zona: int = sitio[0]
 		var pos: Vector3 = sitio[1]
-		_plataforma(padre, pos.x, pos.y, 4.6, zona, false)
+		# Registrada como plataforma: el registro debe listar TODA
+		# superficie pisable (anclas de cuerda y red de seguridad).
+		_plataforma(padre, pos.x, pos.y, 4.6, zona)
 		_modelo(padre, "roca", pos + Vector3(signf(pos.x) * 1.6, 0, -0.9),
 			Vector3.ONE * 1.1, rng.randf() * TAU)
 		var modelo := _modelo(padre, "reliquia", pos + Vector3(0, 0.55, 0),

@@ -15,12 +15,30 @@ signal volumen_cambiado(valor: float)
 signal silencio_cambiado(valor: bool)
 signal pausa_cambiada(en_pausa: bool)
 signal viaje_solicitado
+# true cuando la ventana está en vertical (overlay "Gira tu teléfono" visible).
+signal orientacion_cambiada(en_vertical: bool)
 
 const EconomiaScript := preload("res://scripts/economia.gd")
 
 # Estado de botones táctiles que main lee cada frame.
 var entrada := {"izq": false, "der": false, "saltar": false,
 	"accion": false, "subir": false, "bajar": false}
+
+# true si la ventana está en vertical: el overlay tapa el juego y
+# panel_abierto() devuelve true, así main no procesa al jugador.
+var en_vertical := false
+
+# Multitouch real: cada dedo (índice de InputEventScreenTouch) se asigna a un
+# botón en _input. Los Button de Control solo reciben UN puntero (el toque se
+# emula como mouse), por eso antes no se podía mantener ◀ y tocar Saltar.
+# El mouse de escritorio usa el índice reservado -1.
+const INDICE_MOUSE := -1
+var _toques: Dictionary = {} # índice de dedo -> clave de botón ("izq", ...)
+var _botones_por_clave: Dictionary = {} # clave -> Button
+var _iconos_por_clave: Dictionary = {} # clave -> Label con el icono
+var _textos_por_clave: Dictionary = {} # clave -> Label con la palabra
+var _overlay_vertical: Control
+var _ultimo_toque_ms := -10000 # para ignorar el mouse emulado desde el toque
 
 const COLOR_PANEL := Color(0.05, 0.11, 0.14, 0.82)
 const COLOR_PANEL_HUD := Color(0.04, 0.09, 0.12, 0.62)
@@ -75,6 +93,7 @@ func _ready() -> void:
 	_construir_logros()
 	_construir_pausa()
 	_construir_offline()
+	_construir_overlay_vertical()
 	_dialogo_confirmar = ConfirmationDialog.new()
 	_dialogo_confirmar.title = "¿Borrar la partida?"
 	_dialogo_confirmar.dialog_text = "Se perderán minerales, mejoras, reliquias y logros.\nEsta acción no se puede deshacer."
@@ -84,6 +103,7 @@ func _ready() -> void:
 	add_child(_dialogo_confirmar)
 
 func _process(dt: float) -> void:
+	_actualizar_orientacion()
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		_etiqueta_toast.modulate.a = clampf(_toast_t / 0.5, 0.0, 1.0)
@@ -224,8 +244,8 @@ func _construir_hud() -> void:
 	_etiqueta_zona.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caja_prof.add_child(_etiqueta_zona)
 
-	# Abajo a la izquierda (sobre los botones): mochila, batería, salud.
-	var panel_estado := _panel(_hud, Rect2(0.010, 0.700, 0.175, 0.10), true)
+	# Abajo a la izquierda (sobre los botones grandes): mochila, batería, salud.
+	var panel_estado := _panel(_hud, Rect2(0.010, 0.625, 0.195, 0.105), true)
 	var caja_estado := VBoxContainer.new()
 	caja_estado.add_theme_constant_override("separation", 4)
 	panel_estado.add_child(caja_estado)
@@ -245,13 +265,13 @@ func _construir_hud() -> void:
 	# Contexto (interactuar) y tutorial, centrados abajo.
 	_etiqueta_contexto = _ajustar(_etiqueta("", 19, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
 	_etiqueta_contexto.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_etiqueta_contexto.position = Vector2(-320, -138)
-	_etiqueta_contexto.size = Vector2(640, 32)
+	_etiqueta_contexto.position = Vector2(-300, -150)
+	_etiqueta_contexto.size = Vector2(600, 32)
 	_hud.add_child(_etiqueta_contexto)
 	_etiqueta_tutorial = _ajustar(_etiqueta("", 17, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
 	_etiqueta_tutorial.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_etiqueta_tutorial.position = Vector2(-410, -104)
-	_etiqueta_tutorial.size = Vector2(820, 32)
+	_etiqueta_tutorial.position = Vector2(-300, -116)
+	_etiqueta_tutorial.size = Vector2(600, 32)
 	_hud.add_child(_etiqueta_tutorial)
 
 	# Toast central.
@@ -263,77 +283,285 @@ func _construir_hud() -> void:
 	_hud.add_child(_etiqueta_toast)
 
 	# Botones pequeños: pausa y logros.
-	var boton_pausa := _boton("⏸", 20)
-	boton_pausa.custom_minimum_size = Vector2(48, 48)
+	var boton_pausa := _boton("⏸", 22)
+	boton_pausa.custom_minimum_size = Vector2(56, 56)
+	boton_pausa.size = Vector2(56, 56)
+	boton_pausa.focus_mode = Control.FOCUS_NONE
 	boton_pausa.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	boton_pausa.position = Vector2(-60, 84)
+	boton_pausa.position = Vector2(-68, 92)
 	boton_pausa.mouse_filter = Control.MOUSE_FILTER_STOP
 	boton_pausa.pressed.connect(func() -> void: abrir_pausa())
 	_hud.add_child(boton_pausa)
-	var boton_logros := _boton("🏆", 20)
-	boton_logros.custom_minimum_size = Vector2(48, 48)
+	var boton_logros := _boton("🏆", 22)
+	boton_logros.custom_minimum_size = Vector2(56, 56)
+	boton_logros.size = Vector2(56, 56)
+	boton_logros.focus_mode = Control.FOCUS_NONE
 	boton_logros.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	boton_logros.position = Vector2(-116, 84)
+	boton_logros.position = Vector2(-132, 92)
 	boton_logros.mouse_filter = Control.MOUSE_FILTER_STOP
 	boton_logros.pressed.connect(func() -> void: abrir_logros())
 	_hud.add_child(boton_logros)
 
 	_botones_tactiles()
 
-func _boton_tactil(texto: String, clave: String, posicion: Vector2,
-		tamano: float, ancla: int) -> Button:
-	var boton := _boton(texto, 26)
-	boton.custom_minimum_size = Vector2(tamano, tamano)
+# Botón táctil grande con icono + palabra. No usa el input de Control
+# (mouse_filter IGNORE, sin foco): lo maneja _input por índice de dedo para
+# que varios dedos funcionen a la vez. El estado presionado se pinta con
+# toggle_mode + set_pressed_no_signal desde _refrescar_entrada().
+func _boton_tactil(icono: String, texto: String, clave: String,
+		posicion: Vector2, tamano: Vector2, ancla: int, color: Color) -> Button:
+	var boton := _boton("", 26)
+	boton.toggle_mode = true
+	boton.focus_mode = Control.FOCUS_NONE
+	boton.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boton.custom_minimum_size = tamano
 	boton.set_anchors_preset(ancla)
 	boton.position = posicion
-	boton.mouse_filter = Control.MOUSE_FILTER_STOP
-	boton.modulate.a = 0.78
-	var estilo := boton.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-	estilo.set_corner_radius_all(int(tamano * 0.5))
-	boton.add_theme_stylebox_override("normal", estilo)
-	var estilo_p := boton.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
-	estilo_p.set_corner_radius_all(int(tamano * 0.5))
-	boton.add_theme_stylebox_override("pressed", estilo_p)
-	boton.button_down.connect(func() -> void: entrada[clave] = true)
-	boton.button_up.connect(func() -> void: entrada[clave] = false)
+	boton.size = tamano
+	var radio := int(minf(tamano.x, tamano.y) * 0.26)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = color
+	normal.border_color = Color(0.65, 0.92, 0.95, 0.85)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(radio)
+	normal.shadow_color = Color(0, 0, 0, 0.45)
+	normal.shadow_size = 5
+	var presionado := normal.duplicate() as StyleBoxFlat
+	presionado.bg_color = color.lightened(0.55)
+	presionado.border_color = Color(1.0, 0.92, 0.62)
+	presionado.set_border_width_all(4)
+	boton.add_theme_stylebox_override("normal", normal)
+	boton.add_theme_stylebox_override("hover", normal)
+	boton.add_theme_stylebox_override("pressed", presionado)
+	boton.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var etiqueta_icono := _etiqueta(icono, 46, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	etiqueta_icono.set_anchors_preset(Control.PRESET_FULL_RECT)
+	etiqueta_icono.offset_bottom = -34
+	etiqueta_icono.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	etiqueta_icono.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boton.add_child(etiqueta_icono)
+	var etiqueta_texto := _etiqueta(texto, 18, Color(1, 0.97, 0.9),
+		HORIZONTAL_ALIGNMENT_CENTER)
+	etiqueta_texto.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	etiqueta_texto.offset_top = -34
+	etiqueta_texto.offset_bottom = -6
+	etiqueta_texto.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	etiqueta_texto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boton.add_child(etiqueta_texto)
 	_hud.add_child(boton)
+	_botones_por_clave[clave] = boton
+	_iconos_por_clave[clave] = etiqueta_icono
+	_textos_por_clave[clave] = etiqueta_texto
 	return boton
 
 func _botones_tactiles() -> void:
-	_boton_tactil("◀", "izq", Vector2(18, -116), 92, Control.PRESET_BOTTOM_LEFT)
-	_boton_tactil("▶", "der", Vector2(122, -116), 92, Control.PRESET_BOTTOM_LEFT)
-	_boton_accion = _boton_tactil("⛏", "accion", Vector2(-128, -128), 104,
-		Control.PRESET_BOTTOM_RIGHT)
-	_boton_tactil("Salto", "saltar", Vector2(-232, -116), 92, Control.PRESET_BOTTOM_RIGHT)
-	var subir := _boton_tactil("⬆", "subir", Vector2(-116, -220), 92,
-		Control.PRESET_BOTTOM_RIGHT)
-	var bajar := _boton_tactil("⬇", "bajar", Vector2(-232, -220), 92,
-		Control.PRESET_BOTTOM_RIGHT)
-	_boton_viaje = _boton("🪢 Cabrestante", 20, true)
-	_boton_viaje.custom_minimum_size = Vector2(196, 56)
-	_boton_viaje.modulate.a = 0.9
-	_boton_viaje.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_boton_viaje.position = Vector2(-440, -202)
-	_boton_viaje.mouse_filter = Control.MOUSE_FILTER_STOP
-	_boton_viaje.visible = false
-	_boton_viaje.pressed.connect(func() -> void: viaje_solicitado.emit())
-	_hud.add_child(_boton_viaje)
+	var azul := Color(0.07, 0.21, 0.31, 0.92)
+	var ambar := Color(0.48, 0.29, 0.07, 0.94)
+	var verde_cuerda := Color(0.06, 0.31, 0.27, 0.92)
+	# Izquierda: moverse (140 px en la referencia 1280x720).
+	_boton_tactil("◀", "Izquierda", "izq", Vector2(16, -156), Vector2(140, 140),
+		Control.PRESET_BOTTOM_LEFT, azul)
+	_boton_tactil("▶", "Derecha", "der", Vector2(168, -156), Vector2(140, 140),
+		Control.PRESET_BOTTOM_LEFT, azul)
+	# Derecha: saltar y minar (el de minar, el más grande).
+	_boton_tactil("⬆", "Saltar", "saltar", Vector2(-316, -156), Vector2(140, 140),
+		Control.PRESET_BOTTOM_RIGHT, ambar)
+	_boton_accion = _boton_tactil("⛏", "Minar", "accion", Vector2(-164, -168),
+		Vector2(152, 152), Control.PRESET_BOTTOM_RIGHT, ambar)
+	# Cuerda: sobre saltar/minar, solo visibles cerca de una cuerda.
+	var bajar := _boton_tactil("🪢⬇", "Bajar", "bajar", Vector2(-292, -308),
+		Vector2(124, 124), Control.PRESET_BOTTOM_RIGHT, verde_cuerda)
+	var subir := _boton_tactil("🪢⬆", "Subir", "subir", Vector2(-140, -308),
+		Vector2(124, 124), Control.PRESET_BOTTOM_RIGHT, verde_cuerda)
 	_botones_cuerda = [subir, bajar]
 	for boton in _botones_cuerda:
 		boton.visible = false
+	# Cabrestante: abajo al centro; también por _input (clave "viaje") para
+	# poder tocarlo con un segundo dedo sin soltar el de moverse.
+	_boton_viaje = _boton("🪢 Cabrestante", 22, true)
+	_boton_viaje.toggle_mode = true
+	_boton_viaje.focus_mode = Control.FOCUS_NONE
+	_boton_viaje.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boton_viaje.custom_minimum_size = Vector2(240, 64)
+	_boton_viaje.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_boton_viaje.position = Vector2(-120, -80)
+	_boton_viaje.size = Vector2(240, 64)
+	_boton_viaje.visible = false
+	_hud.add_child(_boton_viaje)
+	_botones_por_clave["viaje"] = _boton_viaje
 
 func fijar_botones_cuerda(visible: bool) -> void:
 	for boton in _botones_cuerda:
 		boton.visible = visible
 	if not visible:
-		entrada["subir"] = false
-		entrada["bajar"] = false
+		_soltar_claves(["subir", "bajar"])
 
 func fijar_boton_viaje(visible: bool) -> void:
 	_boton_viaje.visible = visible
+	if not visible:
+		_soltar_claves(["viaje"])
 
+# main pasa "⛏" (minar) o "🏕" (campamento); se actualizan icono y palabra.
 func fijar_texto_accion(texto: String) -> void:
-	_boton_accion.text = texto
+	(_iconos_por_clave["accion"] as Label).text = texto
+	(_textos_por_clave["accion"] as Label).text = \
+		"Campamento" if "🏕" in texto else "Minar"
+
+# ---------------------------------------------------------------- multitouch
+# Orden de prioridad si dos rects se solaparan.
+const ORDEN_BOTONES := ["accion", "saltar", "subir", "bajar", "izq", "der", "viaje"]
+
+func _input(evento: InputEvent) -> void:
+	if evento is InputEventScreenTouch:
+		_ultimo_toque_ms = Time.get_ticks_msec()
+		var toque := evento as InputEventScreenTouch
+		if _toque(toque.index, toque.position, toque.pressed):
+			get_viewport().set_input_as_handled()
+	elif evento is InputEventScreenDrag:
+		_ultimo_toque_ms = Time.get_ticks_msec()
+		var arrastre := evento as InputEventScreenDrag
+		_arrastre(arrastre.index, arrastre.position)
+	elif evento is InputEventMouseButton:
+		var clic := evento as InputEventMouseButton
+		# Con emulate_mouse_from_touch, cada toque genera también un clic de
+		# mouse: se ignora si hay dedos en pantalla o hubo un toque hace poco,
+		# para que no se registre como un dedo fantasma. El mouse real de
+		# escritorio (sin toques) sigue funcionando igual.
+		var es_emulado := clic.pressed and \
+			Time.get_ticks_msec() - _ultimo_toque_ms < 700
+		if clic.button_index == MOUSE_BUTTON_LEFT and not es_emulado and \
+				_toque(INDICE_MOUSE, clic.position, clic.pressed):
+			get_viewport().set_input_as_handled()
+	elif evento is InputEventMouseMotion and _toques.has(INDICE_MOUSE):
+		_arrastre(INDICE_MOUSE, (evento as InputEventMouseMotion).position)
+
+func _puede_usar_botones() -> bool:
+	return _hud.visible and not en_vertical and not panel_abierto()
+
+func _clave_en(posicion: Vector2) -> String:
+	for clave in ORDEN_BOTONES:
+		var boton := _botones_por_clave.get(clave) as Button
+		if boton != null and boton.is_visible_in_tree() and \
+				boton.get_global_rect().grow(6.0).has_point(posicion):
+			return clave
+	return ""
+
+# Devuelve true si el toque cayó en un botón (o soltó uno) y hay que
+# marcarlo como manejado para que no llegue a la GUI como mouse emulado.
+func _toque(indice: int, posicion: Vector2, presionado: bool) -> bool:
+	if presionado:
+		if not _puede_usar_botones():
+			return false
+		var clave := _clave_en(posicion)
+		if clave == "":
+			return false
+		_toques[indice] = clave
+		_refrescar_entrada()
+		if clave == "viaje":
+			viaje_solicitado.emit()
+		return true
+	if _toques.has(indice):
+		_toques.erase(indice)
+		_refrescar_entrada()
+		return true
+	return false
+
+# Deslizar el dedo fuera del botón lo suelta (con un margen de gracia).
+func _arrastre(indice: int, posicion: Vector2) -> void:
+	if not _toques.has(indice):
+		return
+	var boton := _botones_por_clave.get(str(_toques[indice])) as Button
+	if boton == null or not boton.get_global_rect().grow(30.0).has_point(posicion):
+		_toques.erase(indice)
+		_refrescar_entrada()
+
+func _refrescar_entrada() -> void:
+	var activas: Array = _toques.values()
+	for clave in entrada.keys():
+		entrada[clave] = clave in activas
+	for clave in _botones_por_clave.keys():
+		(_botones_por_clave[clave] as Button).set_pressed_no_signal(clave in activas)
+
+func _soltar_claves(claves: Array) -> void:
+	var cambio := false
+	for indice in _toques.keys():
+		if str(_toques[indice]) in claves:
+			_toques.erase(indice)
+			cambio = true
+	if cambio:
+		_refrescar_entrada()
+
+func _limpiar_toques() -> void:
+	if not _toques.is_empty():
+		_toques.clear()
+		_refrescar_entrada()
+
+# ---------------------------------------------------------------- orientación
+func _construir_overlay_vertical() -> void:
+	_overlay_vertical = Control.new()
+	_overlay_vertical.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay_vertical.mouse_filter = Control.MOUSE_FILTER_STOP
+	var fondo := ColorRect.new()
+	fondo.color = Color(0.01, 0.04, 0.07, 1.0)
+	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay_vertical.add_child(fondo)
+	var caja := VBoxContainer.new()
+	caja.set_anchors_preset(Control.PRESET_CENTER)
+	caja.position = Vector2(-380, -210)
+	caja.size = Vector2(760, 420)
+	caja.alignment = BoxContainer.ALIGNMENT_CENTER
+	caja.add_theme_constant_override("separation", 18)
+	_overlay_vertical.add_child(caja)
+	# Teléfono vertical -> horizontal, dibujado con paneles: los emoji
+	# (📱↻) salen como tofu en la fuente por defecto de Godot.
+	var fila := HBoxContainer.new()
+	fila.alignment = BoxContainer.ALIGNMENT_CENTER
+	fila.add_theme_constant_override("separation", 26)
+	caja.add_child(fila)
+	fila.add_child(_telefono_dibujado(Vector2(58, 104)))
+	var flecha := _etiqueta("▶▶", 34, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER)
+	flecha.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	flecha.custom_minimum_size = Vector2(96, 104)
+	flecha.clip_text = false
+	fila.add_child(flecha)
+	fila.add_child(_telefono_dibujado(Vector2(104, 58)))
+	caja.add_child(_etiqueta("Gira tu teléfono", 56, COLOR_TEXTO,
+		HORIZONTAL_ALIGNMENT_CENTER))
+	var subtitulo := _etiqueta(
+		"Descenso Infinito se juega en horizontal.\nGira el teléfono para seguir descendiendo.",
+		24, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)
+	subtitulo.custom_minimum_size = Vector2(760, 72)
+	subtitulo.clip_text = false
+	caja.add_child(subtitulo)
+	_overlay_vertical.visible = false
+	add_child(_overlay_vertical)
+
+func _telefono_dibujado(tamano: Vector2) -> Panel:
+	var telefono := Panel.new()
+	telefono.custom_minimum_size = tamano
+	telefono.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var estilo := StyleBoxFlat.new()
+	estilo.bg_color = Color(0.10, 0.24, 0.30, 1.0)
+	estilo.border_color = COLOR_AMBAR
+	estilo.set_border_width_all(4)
+	estilo.set_corner_radius_all(10)
+	telefono.add_theme_stylebox_override("panel", estilo)
+	return telefono
+
+# En web no hay orientación forzada: si la ventana es vertical se tapa el
+# juego con el aviso; en horizontal desaparece y no bloquea nada. Se mira el
+# tamaño real de ventana, no el viewport (con stretch "keep" siempre es
+# 1280x720 en coordenadas de contenido).
+func _actualizar_orientacion() -> void:
+	var tamano := get_window().size
+	var vertical := tamano.y > tamano.x
+	if vertical == en_vertical:
+		return
+	en_vertical = vertical
+	_overlay_vertical.visible = vertical
+	if vertical:
+		_limpiar_toques()
+	orientacion_cambiada.emit(vertical)
 
 # datos: {minerales, por_segundo, fragmentos, profundidad, zona, mochila,
 #         capacidad, valor_mochila, bateria, bateria_max, salud, salud_max}
@@ -372,6 +600,8 @@ func mostrar_toast(texto: String, color: Color = COLOR_AMBAR) -> void:
 
 func fijar_hud_visible(visible: bool) -> void:
 	_hud.visible = visible
+	if not visible:
+		_limpiar_toques()
 
 # ---------------------------------------------------------------- título y ayuda
 func _pantalla_completa() -> Control:
@@ -688,10 +918,14 @@ func mostrar_offline(cantidad: float, segundos: float) -> void:
 
 # ---------------------------------------------------------------- paneles
 func panel_abierto() -> bool:
-	return _panel_tienda.visible or _panel_viaje.visible or _panel_logros.visible \
-		or _panel_pausa.visible or _panel_offline.visible or _ayuda.visible
+	# En vertical también cuenta como "panel abierto": main deja de procesar
+	# al jugador mientras se ve el aviso de girar el teléfono.
+	return en_vertical or _panel_tienda.visible or _panel_viaje.visible \
+		or _panel_logros.visible or _panel_pausa.visible \
+		or _panel_offline.visible or _ayuda.visible
 
 func cerrar_paneles() -> void:
+	_limpiar_toques()
 	var estaba_en_pausa := _panel_pausa.visible
 	_panel_tienda.visible = false
 	_panel_viaje.visible = false

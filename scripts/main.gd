@@ -84,6 +84,10 @@ var roca_t := 5.0
 var viaje: Dictionary = {}
 var fundido := 0.0
 var fundido_objetivo := 0.0
+var ultima_pos_segura := Vector3(5.0, 0.2, 0)  # última repisa pisada
+var pos_anterior_control := Vector3.ZERO
+var atascado_t := 0.0
+var cuerda_espera_soltar := false  # tras coronar/bajar, no re-agarrar hasta soltar
 
 var gotas: Array = []            # minerales soltados al minar
 var drones: Array = []
@@ -383,7 +387,7 @@ func _teletransportar_a_campamento(indice: int) -> void:
 	jugador.velocity = Vector3.ZERO
 	trepando = {}
 	ultimo_campamento = indice
-	camara.position = Vector3(clampf(jugador.global_position.x * 0.45, -6, 6),
+	camara.position = Vector3(clampf(jugador.global_position.x, -11.0, 11.0),
 		jugador.global_position.y + 1.35, 9.4)
 
 # ---------------------------------------------------------------- bucle principal
@@ -485,8 +489,10 @@ func _control_jugador(dt: float) -> void:
 		_abrir_viaje()
 	_tecla_prev["q"] = Input.is_key_pressed(KEY_Q)
 
-	# Agarrar cuerda.
-	if trepando.is_empty() and not cuerda.is_empty() \
+	# Agarrar cuerda (no re-agarrar al coronar/bajar si sigue presionado).
+	if not bool(entrada["subir"]) and not bool(entrada["bajar"]):
+		cuerda_espera_soltar = false
+	if trepando.is_empty() and not cuerda.is_empty() and not cuerda_espera_soltar \
 			and (bool(entrada["subir"]) or bool(entrada["bajar"])):
 		trepando = cuerda
 		jugador.velocity = Vector3.ZERO
@@ -512,12 +518,24 @@ func _control_jugador(dt: float) -> void:
 		"trepando": not trepando.is_empty(),
 	})
 
-	# Cámara seguidora (el parallax lo da la perspectiva).
+	# Cámara seguidora: sigue al jugador SIEMPRE (antes x*0.62 con tope
+	# ±7.5 lo dejaba fuera de pantalla en los extremos de la sima).
+	# Lookahead suave en la dirección de avance/caída y límites del mundo
+	# (paredes en x=±15, superficie y=0, núcleo y≈-222).
+	var pos_actual := jugador.global_position
 	var mirada := clampf(jugador.velocity.y * 0.16, -1.7, 0.7)
 	var objetivo_cam := Vector3(
-		clampf(pos.x * 0.62 + direccion * 0.7, -7.5, 7.5),
-		clampf(pos.y + 1.35 + mirada, -219.0, 2.4), 9.4)
-	camara.position = camara.position.lerp(objetivo_cam, minf(1.0, dt * 5.0))
+		clampf(pos_actual.x + direccion * 1.1, -11.5, 11.5),
+		clampf(pos_actual.y + 1.35 + mirada, -219.5, 2.4), 9.4)
+	camara.position = camara.position.lerp(objetivo_cam, minf(1.0, dt * 7.0))
+	# Garantía dura: el explorador nunca sale del encuadre.
+	var mitad_ancho := 7.4  # semiancho visible aprox. a z=9.4, fov 50, 16:9
+	var mitad_alto := 4.4
+	camara.position.x = clampf(camara.position.x,
+		pos_actual.x - mitad_ancho + 1.2, pos_actual.x + mitad_ancho - 1.2)
+	camara.position.y = clampf(camara.position.y,
+		pos_actual.y - mitad_alto + 1.0, pos_actual.y + mitad_alto - 0.6)
+	_red_seguridad(dt)
 
 	# Batería, salud y progreso.
 	_actualizar_supervivencia(dt, en_agua)
@@ -601,12 +619,80 @@ func _control_trepa(dt: float, entrada: Dictionary) -> void:
 	jugador.move_and_slide()
 	pos = jugador.global_position
 	if pos.y >= float(trepando["y_arriba"]) - 0.02 and vy > 0.0:
-		# Coronar la repisa con un pequeño impulso.
-		jugador.global_position.y = float(trepando["y_arriba"]) + 0.06
-		jugador.velocity = Vector3(direccion * 2.6, 2.4, 0)
+		# Coronar: paso firme sobre la repisa superior (mantle), sin
+		# impulso que te tire de vuelta al hueco.
+		if trepando.has("ancla_arriba"):
+			_apoyar_en_ancla(trepando["ancla_arriba"])
+		else:
+			_apoyar_en_repisa(float(trepando["x"]), float(trepando["y_arriba"]))
 		trepando = {}
 	elif pos.y <= float(trepando["y_abajo"]) + 0.02 and vy < 0.0:
+		# Al bajar, aterrizar de pie en la repisa inferior.
+		if trepando.has("ancla_abajo"):
+			_apoyar_en_ancla(trepando["ancla_abajo"])
+		else:
+			_apoyar_en_repisa(float(trepando["x"]), float(trepando["y_abajo"]))
 		trepando = {}
+
+func _apoyar_en_ancla(ancla: Vector3) -> void:
+	jugador.global_position = Vector3(ancla.x, ancla.y + 0.06, 0)
+	jugador.velocity = Vector3.ZERO
+	jugador.set_collision_mask_value(2, true)
+	ultima_pos_segura = jugador.global_position
+	saltar_prev = true  # mantener subir al coronar no debe saltar
+	cuerda_espera_soltar = true
+
+# Coloca al jugador de pie sobre la repisa de altura `y` más cercana a `x`.
+func _apoyar_en_repisa(x: float, y: float) -> void:
+	var mejor: Dictionary = {}
+	var mejor_dist := 1e9
+	for plataforma in mundo["plataformas"]:
+		if absf(float(plataforma["y"]) - y) > 0.6:
+			continue
+		var dist := absf(float(plataforma["x"]) - x)
+		if dist < mejor_dist:
+			mejor_dist = dist
+			mejor = plataforma
+	if mejor.is_empty():
+		jugador.global_position = Vector3(x, y + 0.06, 0)
+	else:
+		var mitad := float(mejor["ancho"]) * 0.5 - 0.7
+		jugador.global_position = Vector3(
+			clampf(x, float(mejor["x"]) - mitad, float(mejor["x"]) + mitad),
+			float(mejor["y"]) + 0.06, 0)
+	jugador.velocity = Vector3.ZERO
+	jugador.set_collision_mask_value(2, true)
+	ultima_pos_segura = jugador.global_position
+	saltar_prev = true  # mantener subir al coronar no debe saltar
+	cuerda_espera_soltar = true
+
+# Red de seguridad anti-atasco: recuerda la última repisa pisada; si el
+# jugador cae bajo el mundo o queda inmóvil en un hueco sin salida,
+# lo devuelve a esa repisa sin perder botín (trampa de geometría).
+func _red_seguridad(dt: float) -> void:
+	var pos := jugador.global_position
+	if jugador.is_on_floor() and trepando.is_empty():
+		ultima_pos_segura = pos
+	if pos.y < -232.0 or pos.x < -16.5 or pos.x > 16.5:
+		_rescate_geometria()
+		return
+	var movido := pos.distance_to(pos_anterior_control)
+	pos_anterior_control = pos
+	if trepando.is_empty() and not jugador.is_on_floor() and movido < 0.002:
+		atascado_t += dt
+	else:
+		atascado_t = 0.0
+	if atascado_t > 3.0:
+		atascado_t = 0.0
+		_rescate_geometria()
+
+func _rescate_geometria() -> void:
+	trepando = {}
+	jugador.velocity = Vector3.ZERO
+	jugador.global_position = ultima_pos_segura + Vector3(0, 0.1, 0)
+	camara.position = Vector3(clampf(jugador.global_position.x, -11.5, 11.5),
+		jugador.global_position.y + 1.35, 9.4)
+	ui.mostrar_toast("Te acomodamos en la repisa…", Color(0.8, 0.95, 1.0))
 
 func _actualizar_supervivencia(dt: float, en_agua: bool) -> void:
 	var cerca_campamento := not campamento_cercano.is_empty()
@@ -1039,7 +1125,8 @@ func _actualizar_peligros(dt: float) -> void:
 		else:
 			geiser["golpeo"] = false
 	# Lava: daño continuo y empujón hacia arriba.
-	if _en_rectangulo(mundo["lava"], pos) and jugador.is_on_floor():
+	if _en_rectangulo(mundo["lava"], pos) and jugador.is_on_floor() \
+			and invulnerable_t <= 0.0:
 		_danar(16.0, pos + Vector3(0, -1, 0), 1.5)
 		impulso.y = 6.5
 

@@ -11,8 +11,23 @@ config/icon="res://icon.svg"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+# "keep" (no "expand"): en web el canvas sigue a la ventana del navegador y
+# handheld/orientation se ignora; con "expand" el viewport se volvía vertical
+# en el teléfono. Con "keep" el juego siempre es 1280x720 (letterbox) y la UI
+# muestra el aviso "Gira tu teléfono" si la ventana está en vertical.
+window/stretch/aspect="keep"
 window/handheld/orientation="landscape"
+
+[input_devices]
+
+; Los botones de juego se leen por índice de dedo en ui.gd (_input), no como
+; Button de Control: un Control solo recibe un puntero y el segundo dedo se
+; perdía al emularse como mouse. emulate_mouse_from_touch sigue en true para
+; que los menús/tienda (Buttons normales) respondan al toque; ui.gd ignora
+; ese mouse emulado para los botones de juego. emulate_touch_from_mouse en
+; false para que el mouse de escritorio no genere toques duplicados.
+pointing/emulate_mouse_from_touch=true
+pointing/emulate_touch_from_mouse=false
 
 [physics]
 3d/run_on_separate_thread=false
