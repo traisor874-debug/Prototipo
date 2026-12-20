@@ -195,7 +195,6 @@ func _crear_jugador() -> void:
 	jugador.floor_snap_length = 0.4
 	jugador.safe_margin = 0.04
 	modelo_jugador = Cargador.cargar_modelo("explorador")
-	modelo_jugador.scale = Vector3.ONE * 2.05  # héroe legible a cámara cercana
 	jugador.add_child(modelo_jugador)
 	animador = AnimadorScript.new(modelo_jugador)
 	animador.impacto_pico.connect(_al_impacto_pico)
@@ -213,7 +212,7 @@ func _crear_jugador() -> void:
 func _crear_camara() -> void:
 	camara = Camera3D.new()
 	camara.fov = 50.0
-	camara.position = Vector3(2.0, 2.0, 8.8)
+	camara.position = Vector3(2.0, 2.0, 9.4)
 	add_child(camara)
 	camara.current = true
 
@@ -385,7 +384,7 @@ func _teletransportar_a_campamento(indice: int) -> void:
 	trepando = {}
 	ultimo_campamento = indice
 	camara.position = Vector3(clampf(jugador.global_position.x * 0.45, -6, 6),
-		jugador.global_position.y + 1.35, 8.8)
+		jugador.global_position.y + 1.35, 9.4)
 
 # ---------------------------------------------------------------- bucle principal
 func _process(dt: float) -> void:
@@ -517,7 +516,7 @@ func _control_jugador(dt: float) -> void:
 	var mirada := clampf(jugador.velocity.y * 0.16, -1.7, 0.7)
 	var objetivo_cam := Vector3(
 		clampf(pos.x * 0.62 + direccion * 0.7, -7.5, 7.5),
-		clampf(pos.y + 1.35 + mirada, -219.0, 2.4), 8.8)
+		clampf(pos.y + 1.35 + mirada, -219.0, 2.4), 9.4)
 	camara.position = camara.position.lerp(objetivo_cam, minf(1.0, dt * 5.0))
 
 	# Batería, salud y progreso.

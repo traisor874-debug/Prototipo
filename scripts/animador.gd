@@ -201,7 +201,7 @@ func actualizar(dt: float, estado: Dictionary) -> void:
 	if cadera != null:
 		cadera.position = _base_pos["Cadera"] + Vector3(0, cadera_y, 0)
 	if raiz != null:
-		raiz.scale = (Vector3(2.0 - squash, squash, 1.0) * 0.5 + Vector3(0.5, 0.0, 0.5)) * 2.05
+		raiz.scale = Vector3(2.0 - squash, squash, 1.0)  # modelo 1.80 m, escala real
 
 static func _suavizar(t: float) -> float:
 	t = clampf(t, 0.0, 1.0)
