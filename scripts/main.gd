@@ -55,6 +55,7 @@ var jugador: CharacterBody3D
 var modelo_jugador: Node3D
 var animador: AnimadorExplorador
 var camara: Camera3D
+var ambiente: Environment
 var lampara: OmniLight3D
 
 var en_juego := false
@@ -122,12 +123,12 @@ func _ready() -> void:
 
 func _crear_entorno() -> void:
 	var entorno := WorldEnvironment.new()
-	var ambiente := Environment.new()
+	ambiente = Environment.new()
 	ambiente.background_mode = Environment.BG_COLOR
 	ambiente.background_color = Color(0.015, 0.05, 0.08)
 	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	ambiente.ambient_light_color = Color(0.32, 0.42, 0.52)
-	ambiente.ambient_light_energy = 0.92
+	ambiente.ambient_light_energy = 0.78
 	ambiente.fog_enabled = true
 	ambiente.fog_light_color = Color(0.05, 0.10, 0.14)
 	ambiente.fog_light_energy = 0.7
@@ -143,10 +144,43 @@ func _crear_entorno() -> void:
 	add_child(entorno)
 	var sol := DirectionalLight3D.new()
 	sol.light_color = Color(0.75, 0.85, 1.0)
-	sol.light_energy = 0.5
+	sol.light_energy = 0.38
 	sol.rotation_degrees = Vector3(-52, -28, 0)
 	sol.shadow_enabled = false
 	add_child(sol)
+
+# Grading cohesivo por zona: interior de cueva, no cielo. Se interpola
+# según la profundidad para que el cambio de zona sea gradual.
+const GRADING := [
+	{"fondo": Color(0.030, 0.085, 0.080), "ambiente": Color(0.34, 0.46, 0.42), "niebla": Color(0.045, 0.115, 0.105)},
+	{"fondo": Color(0.055, 0.035, 0.125), "ambiente": Color(0.40, 0.34, 0.60), "niebla": Color(0.070, 0.045, 0.160)},
+	{"fondo": Color(0.012, 0.095, 0.120), "ambiente": Color(0.28, 0.48, 0.52), "niebla": Color(0.025, 0.125, 0.155)},
+	{"fondo": Color(0.095, 0.045, 0.028), "ambiente": Color(0.52, 0.35, 0.26), "niebla": Color(0.115, 0.055, 0.035)},
+]
+
+func _actualizar_grading(dt: float) -> void:
+	if ambiente == null or jugador == null:
+		return
+	var prof := clampf(-jugador.global_position.y, 0.0, 230.0)
+	var limites := [50.0, 110.0, 170.0]
+	var zona := 0
+	var mezcla := 0.0
+	for i in limites.size():
+		if prof > limites[i] - 9.0:
+			zona = i
+			mezcla = clampf((prof - (limites[i] - 9.0)) / 18.0, 0.0, 1.0)
+	if prof >= 179.0:
+		zona = 3
+		mezcla = 0.0
+	var a: Dictionary = GRADING[zona]
+	var b: Dictionary = GRADING[mini(zona + 1, 3)]
+	var k := minf(1.0, dt * 2.5)
+	ambiente.background_color = ambiente.background_color.lerp(
+		(a["fondo"] as Color).lerp(b["fondo"], mezcla), k)
+	ambiente.ambient_light_color = ambiente.ambient_light_color.lerp(
+		(a["ambiente"] as Color).lerp(b["ambiente"], mezcla), k)
+	ambiente.fog_light_color = ambiente.fog_light_color.lerp(
+		(a["niebla"] as Color).lerp(b["niebla"], mezcla), k)
 
 func _crear_jugador() -> void:
 	jugador = CharacterBody3D.new()
@@ -161,6 +195,7 @@ func _crear_jugador() -> void:
 	jugador.floor_snap_length = 0.4
 	jugador.safe_margin = 0.04
 	modelo_jugador = Cargador.cargar_modelo("explorador")
+	modelo_jugador.scale = Vector3.ONE * 2.05  # héroe legible a cámara cercana
 	jugador.add_child(modelo_jugador)
 	animador = AnimadorScript.new(modelo_jugador)
 	animador.impacto_pico.connect(_al_impacto_pico)
@@ -177,8 +212,8 @@ func _crear_jugador() -> void:
 
 func _crear_camara() -> void:
 	camara = Camera3D.new()
-	camara.fov = 52.0
-	camara.position = Vector3(2.0, 2.2, 13.2)
+	camara.fov = 50.0
+	camara.position = Vector3(2.0, 2.0, 8.8)
 	add_child(camara)
 	camara.current = true
 
@@ -350,17 +385,18 @@ func _teletransportar_a_campamento(indice: int) -> void:
 	trepando = {}
 	ultimo_campamento = indice
 	camara.position = Vector3(clampf(jugador.global_position.x * 0.45, -6, 6),
-		jugador.global_position.y + 1.6, 13.2)
+		jugador.global_position.y + 1.35, 8.8)
 
 # ---------------------------------------------------------------- bucle principal
 func _process(dt: float) -> void:
 	tiempo += dt
 	_animar_ambiente(dt)
+	_actualizar_grading(dt)
 	_actualizar_textos(dt)
 	_actualizar_velos(dt)
 	if not en_juego:
 		# Cámara lenta tras el título.
-		camara.position = Vector3(sin(tiempo * 0.12) * 3.0, 1.8 + sin(tiempo * 0.2) * 0.5, 17.5)
+		camara.position = Vector3(sin(tiempo * 0.12) * 2.2, 1.7 + sin(tiempo * 0.2) * 0.4, 12.5)
 		animador.actualizar(dt, {"velocidad_x": 0.0, "en_suelo": true})
 		return
 	if en_pausa:
@@ -478,9 +514,10 @@ func _control_jugador(dt: float) -> void:
 	})
 
 	# Cámara seguidora (el parallax lo da la perspectiva).
+	var mirada := clampf(jugador.velocity.y * 0.16, -1.7, 0.7)
 	var objetivo_cam := Vector3(
-		clampf(pos.x * 0.45, -6.0, 6.0),
-		clampf(pos.y + 1.5, -219.0, 2.6), 17.5)
+		clampf(pos.x * 0.62 + direccion * 0.7, -7.5, 7.5),
+		clampf(pos.y + 1.35 + mirada, -219.0, 2.4), 8.8)
 	camara.position = camara.position.lerp(objetivo_cam, minf(1.0, dt * 5.0))
 
 	# Batería, salud y progreso.
@@ -821,7 +858,7 @@ func _sincronizar_automatizacion() -> void:
 	drones.clear()
 	for i in EconomiaScript.cantidad_drones(estado):
 		var modelo := Cargador.cargar_modelo("dron")
-		modelo.scale = Vector3.ONE * 0.9
+		modelo.scale = Vector3.ONE * 1.15
 		modelo.position = jugador.global_position + Vector3(-1.4 - i * 0.9, 2.3, 0.3)
 		add_child(modelo)
 		var luz := OmniLight3D.new()
@@ -839,7 +876,7 @@ func _sincronizar_automatizacion() -> void:
 		var campamento: Dictionary = mundo["campamentos"][indice_camp]
 		var cpos: Vector3 = campamento["posicion"]
 		var modelo := Cargador.cargar_modelo("bot")
-		modelo.scale = Vector3.ONE * 0.95
+		modelo.scale = Vector3.ONE * 1.155
 		var desplazamiento := -signf(cpos.x) * (4.6 + float(i / maxi(1, desbloqueados.size())) * 1.7)
 		modelo.position = Vector3(cpos.x + desplazamiento, cpos.y, -0.35)
 		modelo.rotation.y = PI if cpos.x > 0.0 else 0.0

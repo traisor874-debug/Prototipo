@@ -22,8 +22,10 @@ const EconomiaScript := preload("res://scripts/economia.gd")
 var entrada := {"izq": false, "der": false, "saltar": false,
 	"accion": false, "subir": false, "bajar": false}
 
-const COLOR_PANEL := Color(0.05, 0.11, 0.14, 0.93)
-const COLOR_BORDE := Color(0.35, 0.75, 0.8, 0.55)
+const COLOR_PANEL := Color(0.05, 0.11, 0.14, 0.82)
+const COLOR_PANEL_HUD := Color(0.04, 0.09, 0.12, 0.62)
+const COLOR_BORDE := Color(0.35, 0.75, 0.8, 0.38)
+const COLOR_BORDE_HUD := Color(0.35, 0.75, 0.8, 0.32)
 const COLOR_AMBAR := Color(1.0, 0.78, 0.42)
 const COLOR_TEXTO := Color(0.94, 0.97, 0.98)
 const COLOR_SUAVE := Color(0.72, 0.83, 0.86)
@@ -89,20 +91,20 @@ func _process(dt: float) -> void:
 			_etiqueta_toast.visible = false
 
 # ---------------------------------------------------------------- piezas base
-func _estilo_panel() -> StyleBoxFlat:
+func _estilo_panel(hud: bool = false) -> StyleBoxFlat:
 	var estilo := StyleBoxFlat.new()
-	estilo.bg_color = COLOR_PANEL
-	estilo.border_color = COLOR_BORDE
-	estilo.set_border_width_all(2)
-	estilo.set_corner_radius_all(18)
-	estilo.set_content_margin_all(18)
-	estilo.shadow_color = Color(0, 0, 0, 0.45)
-	estilo.shadow_size = 8
+	estilo.bg_color = COLOR_PANEL_HUD if hud else COLOR_PANEL
+	estilo.border_color = COLOR_BORDE_HUD if hud else COLOR_BORDE
+	estilo.set_border_width_all(1)
+	estilo.set_corner_radius_all(12 if hud else 14)
+	estilo.set_content_margin_all(7 if hud else 14)
+	estilo.shadow_color = Color(0, 0, 0, 0.30)
+	estilo.shadow_size = 4 if hud else 6
 	return estilo
 
-func _panel(padre: Control, anclas: Rect2) -> PanelContainer:
+func _panel(padre: Control, anclas: Rect2, hud: bool = false) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _estilo_panel())
+	panel.add_theme_stylebox_override("panel", _estilo_panel(hud))
 	panel.anchor_left = anclas.position.x
 	panel.anchor_top = anclas.position.y
 	panel.anchor_right = anclas.position.x + anclas.size.x
@@ -114,40 +116,41 @@ func _panel(padre: Control, anclas: Rect2) -> PanelContainer:
 	padre.add_child(panel)
 	return panel
 
-func _etiqueta(texto: String, tamano: int = 22, color: Color = COLOR_TEXTO,
+func _etiqueta(texto: String, tamano: int = 17, color: Color = COLOR_TEXTO,
 		alineacion: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var etiqueta := Label.new()
 	etiqueta.text = texto
 	etiqueta.add_theme_font_size_override("font_size", tamano)
 	etiqueta.add_theme_color_override("font_color", color)
-	etiqueta.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	etiqueta.add_theme_constant_override("shadow_offset_x", 2)
-	etiqueta.add_theme_constant_override("shadow_offset_y", 2)
+	etiqueta.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
+	etiqueta.add_theme_constant_override("shadow_offset_x", 1)
+	etiqueta.add_theme_constant_override("shadow_offset_y", 1)
 	etiqueta.horizontal_alignment = alineacion
 	etiqueta.autowrap_mode = TextServer.AUTOWRAP_OFF
+	etiqueta.clip_text = true
 	return etiqueta
 
 func _ajustar(etiqueta: Label) -> Label:
 	etiqueta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return etiqueta
 
-func _boton(texto: String, tamano: int = 24, principal: bool = false) -> Button:
+func _boton(texto: String, tamano: int = 20, principal: bool = false) -> Button:
 	var boton := Button.new()
 	boton.text = texto
 	boton.add_theme_font_size_override("font_size", tamano)
-	boton.custom_minimum_size = Vector2(0, 56)
+	boton.custom_minimum_size = Vector2(0, 48)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.85, 0.55, 0.18, 0.95) if principal else Color(0.10, 0.24, 0.30, 0.95)
+	normal.bg_color = Color(0.72, 0.46, 0.16, 0.88) if principal else Color(0.10, 0.24, 0.30, 0.82)
 	normal.border_color = COLOR_AMBAR if principal else COLOR_BORDE
-	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(14)
-	normal.set_content_margin_all(12)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(11)
+	normal.set_content_margin_all(9)
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = hover.bg_color.lightened(0.18)
 	var presionado := normal.duplicate() as StyleBoxFlat
 	presionado.bg_color = presionado.bg_color.darkened(0.18)
 	var deshabilitado := normal.duplicate() as StyleBoxFlat
-	deshabilitado.bg_color = Color(0.16, 0.18, 0.20, 0.85)
+	deshabilitado.bg_color = Color(0.16, 0.18, 0.20, 0.75)
 	deshabilitado.border_color = Color(0.4, 0.42, 0.45, 0.6)
 	boton.add_theme_stylebox_override("normal", normal)
 	boton.add_theme_stylebox_override("hover", hover)
@@ -163,15 +166,15 @@ func _barra(color: Color) -> ProgressBar:
 	barra.max_value = 100
 	barra.value = 100
 	barra.show_percentage = false
-	barra.custom_minimum_size = Vector2(210, 18)
+	barra.custom_minimum_size = Vector2(148, 12)
 	var fondo := StyleBoxFlat.new()
 	fondo.bg_color = Color(0, 0, 0, 0.55)
-	fondo.set_corner_radius_all(9)
+	fondo.set_corner_radius_all(6)
 	fondo.border_color = Color(1, 1, 1, 0.25)
 	fondo.set_border_width_all(1)
 	var relleno := StyleBoxFlat.new()
 	relleno.bg_color = color
-	relleno.set_corner_radius_all(9)
+	relleno.set_corner_radius_all(6)
 	barra.add_theme_stylebox_override("background", fondo)
 	barra.add_theme_stylebox_override("fill", relleno)
 	return barra
@@ -189,83 +192,88 @@ func _construir_hud() -> void:
 	add_child(_hud)
 
 	# Arriba a la izquierda: minerales e ingreso.
-	var panel_recursos := _panel(_hud, Rect2(0.012, 0.015, 0.20, 0.145))
+	var panel_recursos := _panel(_hud, Rect2(0.010, 0.014, 0.175, 0.115), true)
 	var caja_recursos := VBoxContainer.new()
 	caja_recursos.add_theme_constant_override("separation", 0)
 	panel_recursos.add_child(caja_recursos)
-	_etiqueta_minerales = _etiqueta("◆ 0", 34, COLOR_AMBAR)
+	_etiqueta_minerales = _etiqueta("◆ 0", 24, COLOR_AMBAR)
 	caja_recursos.add_child(_etiqueta_minerales)
-	_etiqueta_por_segundo = _etiqueta("", 19, COLOR_SUAVE)
+	_etiqueta_por_segundo = _etiqueta("", 15, COLOR_SUAVE)
 	caja_recursos.add_child(_etiqueta_por_segundo)
-	_etiqueta_fragmentos = _etiqueta("", 19, Color(1.0, 0.62, 0.35))
+	_etiqueta_fragmentos = _ajustar(_etiqueta("", 15, Color(1.0, 0.62, 0.35)))
 	caja_recursos.add_child(_etiqueta_fragmentos)
 
 	# Arriba al centro: un solo objetivo.
-	var panel_objetivo := _panel(_hud, Rect2(0.30, 0.015, 0.40, 0.085))
-	_etiqueta_objetivo = _ajustar(_etiqueta("", 23, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
+	var panel_objetivo := _panel(_hud, Rect2(0.32, 0.014, 0.36, 0.078), true)
+	_etiqueta_objetivo = _etiqueta("", 17, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER)
+	_etiqueta_objetivo.custom_minimum_size = Vector2(0, 26)
 	_etiqueta_objetivo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel_objetivo.add_child(_etiqueta_objetivo)
 
 	# Arriba a la derecha: profundidad y zona.
-	var panel_prof := _panel(_hud, Rect2(0.795, 0.015, 0.193, 0.115))
+	# Borde derecho en 0.99: siempre quedan ~13 px de margen en pantalla.
+	var panel_prof := _panel(_hud, Rect2(0.815, 0.014, 0.175, 0.108), true)
 	var caja_prof := VBoxContainer.new()
 	caja_prof.add_theme_constant_override("separation", 0)
 	panel_prof.add_child(caja_prof)
-	_etiqueta_profundidad = _etiqueta("0 m", 32, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_RIGHT)
+	_etiqueta_profundidad = _etiqueta("0 m", 23, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_RIGHT)
+	_etiqueta_profundidad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caja_prof.add_child(_etiqueta_profundidad)
-	_etiqueta_zona = _etiqueta("Raíces y Piedra", 19, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_etiqueta_zona = _etiqueta("Raíces y Piedra", 15, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_etiqueta_zona.custom_minimum_size = Vector2(0, 20)
+	_etiqueta_zona.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caja_prof.add_child(_etiqueta_zona)
 
 	# Abajo a la izquierda (sobre los botones): mochila, batería, salud.
-	var panel_estado := _panel(_hud, Rect2(0.012, 0.615, 0.205, 0.165))
+	var panel_estado := _panel(_hud, Rect2(0.010, 0.700, 0.175, 0.10), true)
 	var caja_estado := VBoxContainer.new()
-	caja_estado.add_theme_constant_override("separation", 5)
+	caja_estado.add_theme_constant_override("separation", 4)
 	panel_estado.add_child(caja_estado)
-	_etiqueta_mochila = _etiqueta("Mochila 0/8", 23)
+	_etiqueta_mochila = _etiqueta("Mochila 0/8", 17)
 	caja_estado.add_child(_etiqueta_mochila)
 	var fila_bateria := HBoxContainer.new()
-	fila_bateria.add_child(_etiqueta("Luz ", 19, COLOR_SUAVE))
+	fila_bateria.add_child(_etiqueta("Luz ", 15, COLOR_SUAVE))
 	_barra_bateria = _barra(Color(1.0, 0.82, 0.35))
 	fila_bateria.add_child(_barra_bateria)
 	caja_estado.add_child(fila_bateria)
 	var fila_salud := HBoxContainer.new()
-	fila_salud.add_child(_etiqueta("❤", 20, Color(1, 0.45, 0.45)))
+	fila_salud.add_child(_etiqueta("❤", 16, Color(1, 0.45, 0.45)))
 	_barra_salud = _barra(Color(0.95, 0.35, 0.38))
 	fila_salud.add_child(_barra_salud)
 	caja_estado.add_child(fila_salud)
 
 	# Contexto (interactuar) y tutorial, centrados abajo.
-	_etiqueta_contexto = _ajustar(_etiqueta("", 26, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	_etiqueta_contexto = _ajustar(_etiqueta("", 19, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
 	_etiqueta_contexto.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_etiqueta_contexto.position = Vector2(-350, -150)
-	_etiqueta_contexto.size = Vector2(700, 40)
+	_etiqueta_contexto.position = Vector2(-320, -138)
+	_etiqueta_contexto.size = Vector2(640, 32)
 	_hud.add_child(_etiqueta_contexto)
-	_etiqueta_tutorial = _ajustar(_etiqueta("", 22, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
+	_etiqueta_tutorial = _ajustar(_etiqueta("", 17, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
 	_etiqueta_tutorial.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_etiqueta_tutorial.position = Vector2(-450, -108)
-	_etiqueta_tutorial.size = Vector2(900, 40)
+	_etiqueta_tutorial.position = Vector2(-410, -104)
+	_etiqueta_tutorial.size = Vector2(820, 32)
 	_hud.add_child(_etiqueta_tutorial)
 
 	# Toast central.
-	_etiqueta_toast = _ajustar(_etiqueta("", 30, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	_etiqueta_toast = _ajustar(_etiqueta("", 24, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
 	_etiqueta_toast.set_anchors_preset(Control.PRESET_CENTER)
-	_etiqueta_toast.position = Vector2(-500, -170)
-	_etiqueta_toast.size = Vector2(1000, 90)
+	_etiqueta_toast.position = Vector2(-430, -150)
+	_etiqueta_toast.size = Vector2(860, 72)
 	_etiqueta_toast.visible = false
 	_hud.add_child(_etiqueta_toast)
 
 	# Botones pequeños: pausa y logros.
-	var boton_pausa := _boton("⏸", 24)
-	boton_pausa.custom_minimum_size = Vector2(58, 58)
+	var boton_pausa := _boton("⏸", 20)
+	boton_pausa.custom_minimum_size = Vector2(48, 48)
 	boton_pausa.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	boton_pausa.position = Vector2(-70, 108)
+	boton_pausa.position = Vector2(-60, 84)
 	boton_pausa.mouse_filter = Control.MOUSE_FILTER_STOP
 	boton_pausa.pressed.connect(func() -> void: abrir_pausa())
 	_hud.add_child(boton_pausa)
-	var boton_logros := _boton("🏆", 24)
-	boton_logros.custom_minimum_size = Vector2(58, 58)
+	var boton_logros := _boton("🏆", 20)
+	boton_logros.custom_minimum_size = Vector2(48, 48)
 	boton_logros.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	boton_logros.position = Vector2(-136, 108)
+	boton_logros.position = Vector2(-116, 84)
 	boton_logros.mouse_filter = Control.MOUSE_FILTER_STOP
 	boton_logros.pressed.connect(func() -> void: abrir_logros())
 	_hud.add_child(boton_logros)
@@ -274,12 +282,12 @@ func _construir_hud() -> void:
 
 func _boton_tactil(texto: String, clave: String, posicion: Vector2,
 		tamano: float, ancla: int) -> Button:
-	var boton := _boton(texto, 30)
+	var boton := _boton(texto, 26)
 	boton.custom_minimum_size = Vector2(tamano, tamano)
 	boton.set_anchors_preset(ancla)
 	boton.position = posicion
 	boton.mouse_filter = Control.MOUSE_FILTER_STOP
-	boton.modulate.a = 0.88
+	boton.modulate.a = 0.78
 	var estilo := boton.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
 	estilo.set_corner_radius_all(int(tamano * 0.5))
 	boton.add_theme_stylebox_override("normal", estilo)
@@ -292,19 +300,20 @@ func _boton_tactil(texto: String, clave: String, posicion: Vector2,
 	return boton
 
 func _botones_tactiles() -> void:
-	_boton_tactil("◀", "izq", Vector2(22, -128), 104, Control.PRESET_BOTTOM_LEFT)
-	_boton_tactil("▶", "der", Vector2(142, -128), 104, Control.PRESET_BOTTOM_LEFT)
-	_boton_accion = _boton_tactil("⛏", "accion", Vector2(-142, -128), 118,
+	_boton_tactil("◀", "izq", Vector2(18, -116), 92, Control.PRESET_BOTTOM_LEFT)
+	_boton_tactil("▶", "der", Vector2(122, -116), 92, Control.PRESET_BOTTOM_LEFT)
+	_boton_accion = _boton_tactil("⛏", "accion", Vector2(-128, -128), 104,
 		Control.PRESET_BOTTOM_RIGHT)
-	_boton_tactil("Salto", "saltar", Vector2(-268, -112), 104, Control.PRESET_BOTTOM_RIGHT)
-	var subir := _boton_tactil("⬆", "subir", Vector2(-142, -262), 104,
+	_boton_tactil("Salto", "saltar", Vector2(-232, -116), 92, Control.PRESET_BOTTOM_RIGHT)
+	var subir := _boton_tactil("⬆", "subir", Vector2(-116, -220), 92,
 		Control.PRESET_BOTTOM_RIGHT)
-	var bajar := _boton_tactil("⬇", "bajar", Vector2(-268, -246), 104,
+	var bajar := _boton_tactil("⬇", "bajar", Vector2(-232, -220), 92,
 		Control.PRESET_BOTTOM_RIGHT)
-	_boton_viaje = _boton("🪢 Cabrestante", 26, true)
-	_boton_viaje.custom_minimum_size = Vector2(250, 72)
+	_boton_viaje = _boton("🪢 Cabrestante", 20, true)
+	_boton_viaje.custom_minimum_size = Vector2(196, 56)
+	_boton_viaje.modulate.a = 0.9
 	_boton_viaje.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_boton_viaje.position = Vector2(-392, -262)
+	_boton_viaje.position = Vector2(-440, -202)
 	_boton_viaje.mouse_filter = Control.MOUSE_FILTER_STOP
 	_boton_viaje.visible = false
 	_boton_viaje.pressed.connect(func() -> void: viaje_solicitado.emit())
@@ -370,7 +379,7 @@ func _pantalla_completa() -> Control:
 	pantalla.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pantalla.mouse_filter = Control.MOUSE_FILTER_STOP
 	var fondo := ColorRect.new()
-	fondo.color = Color(0.01, 0.05, 0.08, 0.72)
+	fondo.color = Color(0.01, 0.05, 0.08, 0.62)
 	fondo.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pantalla.add_child(fondo)
 	add_child(pantalla)
@@ -381,32 +390,32 @@ func _construir_titulo() -> void:
 	_titulo = _pantalla_completa()
 	var caja := VBoxContainer.new()
 	caja.set_anchors_preset(Control.PRESET_CENTER)
-	caja.position = Vector2(-330, -300)
-	caja.size = Vector2(660, 600)
-	caja.add_theme_constant_override("separation", 16)
+	caja.position = Vector2(-280, -260)
+	caja.size = Vector2(560, 520)
+	caja.add_theme_constant_override("separation", 12)
 	_titulo.add_child(caja)
-	caja.add_child(_etiqueta("DESCENSO", 84, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
-	caja.add_child(_etiqueta("INFINITO", 84, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
-	caja.add_child(_etiqueta("Baja a la sima, mina, extrae… y no te quedes sin luz.",
-		24, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER))
-	_boton_continuar = _boton("▶  Continuar expedición", 30, true)
-	_boton_continuar.custom_minimum_size = Vector2(0, 72)
+	caja.add_child(_etiqueta("DESCENSO", 68, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	caja.add_child(_etiqueta("INFINITO", 68, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
+	caja.add_child(_ajustar(_etiqueta("Baja a la sima, mina, extrae… y no te quedes sin luz.",
+		20, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)))
+	_boton_continuar = _boton("▶  Continuar expedición", 25, true)
+	_boton_continuar.custom_minimum_size = Vector2(0, 60)
 	_boton_continuar.pressed.connect(func() -> void: continuar.emit())
 	caja.add_child(_boton_continuar)
-	var boton_nueva := _boton("✦  Nueva partida", 28)
-	boton_nueva.custom_minimum_size = Vector2(0, 66)
+	var boton_nueva := _boton("✦  Nueva partida", 24)
+	boton_nueva.custom_minimum_size = Vector2(0, 56)
 	boton_nueva.pressed.connect(func() -> void: nueva_partida.emit())
 	caja.add_child(boton_nueva)
-	var boton_ayuda := _boton("Cómo jugar", 26)
+	var boton_ayuda := _boton("Cómo jugar", 22)
 	boton_ayuda.pressed.connect(func() -> void: _ayuda.visible = true)
 	caja.add_child(boton_ayuda)
 
 	_ayuda = _pantalla_completa()
-	var panel := _panel(_ayuda, Rect2(0.19, 0.08, 0.62, 0.84))
+	var panel := _panel(_ayuda, Rect2(0.22, 0.10, 0.56, 0.80))
 	var caja_ayuda := VBoxContainer.new()
-	caja_ayuda.add_theme_constant_override("separation", 12)
+	caja_ayuda.add_theme_constant_override("separation", 10)
 	panel.add_child(caja_ayuda)
-	caja_ayuda.add_child(_etiqueta("Cómo jugar", 40, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	caja_ayuda.add_child(_etiqueta("Cómo jugar", 32, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
 	caja_ayuda.add_child(_ajustar(_etiqueta(
 		"⛏  Mina las vetas brillantes y llena tu mochila.\n" +
 		"🏕  Vuelve a un campamento para vender y mejorar tu equipo.\n" +
@@ -415,8 +424,8 @@ func _construir_titulo() -> void:
 		"  Agárrate a las cuerdas para subir y bajar entre repisas.\n" +
 		"✦  Llega al Núcleo (220 m) y sella la expedición para ganar Fragmentos permanentes.\n\n" +
 		"Controles: botones táctiles o flechas/WASD, Espacio para saltar, E para minar e interactuar.",
-		25)))
-	var boton_cerrar := _boton("¡A descender!", 28, true)
+		20)))
+	var boton_cerrar := _boton("¡A descender!", 24, true)
 	boton_cerrar.pressed.connect(func() -> void: _ayuda.visible = false)
 	caja_ayuda.add_child(boton_cerrar)
 
@@ -433,19 +442,19 @@ func ocultar_titulo() -> void:
 # ---------------------------------------------------------------- tienda
 func _construir_tienda() -> void:
 	_panel_tienda = _pantalla_completa()
-	var panel := _panel(_panel_tienda, Rect2(0.14, 0.05, 0.72, 0.90))
+	var panel := _panel(_panel_tienda, Rect2(0.17, 0.07, 0.66, 0.86))
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 10)
 	panel.add_child(caja)
 	var cabecera := HBoxContainer.new()
-	cabecera.add_child(_etiqueta("🏕 Campamento — Mejoras", 36, COLOR_AMBAR))
+	cabecera.add_child(_etiqueta("🏕 Campamento — Mejoras", 29, COLOR_AMBAR))
 	var espaciador := Control.new()
 	espaciador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cabecera.add_child(espaciador)
-	_etiqueta_tienda_minerales = _etiqueta("◆ 0", 32, COLOR_AMBAR)
+	_etiqueta_tienda_minerales = _etiqueta("◆ 0", 26, COLOR_AMBAR)
 	cabecera.add_child(_etiqueta_tienda_minerales)
 	caja.add_child(cabecera)
-	var boton_vender := _boton("◆ Vender botín", 28, true)
+	var boton_vender := _boton("◆ Vender botín", 24, true)
 	boton_vender.name = "BotonVender"
 	boton_vender.pressed.connect(func() -> void: vender.emit())
 	caja.add_child(boton_vender)
@@ -462,28 +471,28 @@ func _construir_tienda() -> void:
 		var def: Dictionary = mejoras[mejora]
 		var tarjeta := PanelContainer.new()
 		var estilo := _estilo_panel()
-		estilo.bg_color = Color(0.08, 0.16, 0.20, 0.95)
+		estilo.bg_color = Color(0.08, 0.16, 0.20, 0.78)
 		tarjeta.add_theme_stylebox_override("panel", estilo)
 		lista.add_child(tarjeta)
 		var fila := HBoxContainer.new()
-		fila.add_theme_constant_override("separation", 14)
+		fila.add_theme_constant_override("separation", 10)
 		tarjeta.add_child(fila)
 		var textos := VBoxContainer.new()
 		textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		textos.add_theme_constant_override("separation", 2)
 		fila.add_child(textos)
-		var titulo := _etiqueta(str(def["nombre"]), 28)
+		var titulo := _etiqueta(str(def["nombre"]), 23)
 		textos.add_child(titulo)
-		textos.add_child(_ajustar(_etiqueta(str(def["descripcion"]), 20, COLOR_SUAVE)))
-		var pips := _etiqueta("", 18, COLOR_AMBAR)
+		textos.add_child(_ajustar(_etiqueta(str(def["descripcion"]), 17, COLOR_SUAVE)))
+		var pips := _etiqueta("", 15, COLOR_AMBAR)
 		textos.add_child(pips)
-		var boton := _boton("", 26, true)
-		boton.custom_minimum_size = Vector2(190, 72)
+		var boton := _boton("", 22, true)
+		boton.custom_minimum_size = Vector2(164, 60)
 		var id: String = mejora
 		boton.pressed.connect(func() -> void: comprar.emit(id))
 		fila.add_child(boton)
 		_tarjetas[mejora] = {"titulo": titulo, "pips": pips, "boton": boton}
-	var boton_cerrar := _boton("Seguir explorando", 26)
+	var boton_cerrar := _boton("Seguir explorando", 22)
 	boton_cerrar.pressed.connect(func() -> void: cerrar_paneles())
 	caja.add_child(boton_cerrar)
 
@@ -525,19 +534,19 @@ func refrescar_tienda() -> void:
 # ---------------------------------------------------------------- viaje / prestigio
 func _construir_viaje() -> void:
 	_panel_viaje = _pantalla_completa()
-	var panel := _panel(_panel_viaje, Rect2(0.24, 0.10, 0.52, 0.80))
+	var panel := _panel(_panel_viaje, Rect2(0.27, 0.12, 0.46, 0.76))
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 12)
 	panel.add_child(caja)
-	caja.add_child(_etiqueta("🪢 Cabrestante — Viajar", 36, COLOR_AMBAR,
+	caja.add_child(_etiqueta("🪢 Cabrestante — Viajar", 29, COLOR_AMBAR,
 		HORIZONTAL_ALIGNMENT_CENTER))
 	caja.add_child(_ajustar(_etiqueta("La manivela te lleva a cualquier campamento descubierto.",
-		21, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)))
+		18, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)))
 	_lista_viaje = VBoxContainer.new()
 	_lista_viaje.add_theme_constant_override("separation", 10)
 	_lista_viaje.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	caja.add_child(_lista_viaje)
-	var boton_cerrar := _boton("Cerrar", 26)
+	var boton_cerrar := _boton("Cerrar", 22)
 	boton_cerrar.pressed.connect(func() -> void: cerrar_paneles())
 	caja.add_child(boton_cerrar)
 
@@ -554,7 +563,7 @@ func abrir_viaje(campamentos: Array, prestigio: Dictionary) -> void:
 			texto += "  ·  estás aquí"
 		elif not bool(campamento["desbloqueado"]):
 			texto = "✕ Campamento sin descubrir  (%d m)" % int(campamento["profundidad"])
-		var boton := _boton(texto, 26, bool(campamento["desbloqueado"]) and not bool(campamento["actual"]))
+		var boton := _boton(texto, 22, bool(campamento["desbloqueado"]) and not bool(campamento["actual"]))
 		boton.disabled = not bool(campamento["desbloqueado"]) or bool(campamento["actual"])
 		var indice := int(campamento["indice"])
 		boton.pressed.connect(func() -> void: viajar.emit(indice))
@@ -564,9 +573,9 @@ func abrir_viaje(campamentos: Array, prestigio: Dictionary) -> void:
 		_lista_viaje.add_child(separador)
 		_lista_viaje.add_child(_ajustar(_etiqueta(
 			"Sellar la expedición reinicia minerales y mejoras, pero ganas Fragmentos del Núcleo (+10% ingreso cada uno, para siempre).",
-			21, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)))
+			18, COLOR_SUAVE, HORIZONTAL_ALIGNMENT_CENTER)))
 		var boton_prestigio := _boton("✦ Sellar la expedición  (+%d ✦)" % int(prestigio["fragmentos"]),
-			28, true)
+			24, true)
 		boton_prestigio.disabled = not bool(prestigio["puede"])
 		boton_prestigio.pressed.connect(func() -> void: prestigiar.emit())
 		_lista_viaje.add_child(boton_prestigio)
@@ -574,11 +583,11 @@ func abrir_viaje(campamentos: Array, prestigio: Dictionary) -> void:
 # ---------------------------------------------------------------- logros
 func _construir_logros() -> void:
 	_panel_logros = _pantalla_completa()
-	var panel := _panel(_panel_logros, Rect2(0.20, 0.06, 0.60, 0.88))
+	var panel := _panel(_panel_logros, Rect2(0.23, 0.08, 0.54, 0.84))
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 10)
 	panel.add_child(caja)
-	caja.add_child(_etiqueta("🏆 Logros", 38, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	caja.add_child(_etiqueta("🏆 Logros", 30, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -587,7 +596,7 @@ func _construir_logros() -> void:
 	_lista_logros.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lista_logros.add_theme_constant_override("separation", 8)
 	scroll.add_child(_lista_logros)
-	var boton_cerrar := _boton("Cerrar", 26)
+	var boton_cerrar := _boton("Cerrar", 22)
 	boton_cerrar.pressed.connect(func() -> void: cerrar_paneles())
 	caja.add_child(boton_cerrar)
 
@@ -608,40 +617,40 @@ func abrir_logros() -> void:
 		var tiene := str(definicion["id"]) in conseguidos
 		var texto := "%s %s — %s" % ["🏆" if tiene else "✕",
 			definicion["nombre"], definicion["descripcion"]]
-		_lista_logros.add_child(_etiqueta(texto, 24,
-			COLOR_AMBAR if tiene else COLOR_SUAVE))
+		_lista_logros.add_child(_ajustar(_etiqueta(texto, 20,
+			COLOR_AMBAR if tiene else COLOR_SUAVE)))
 
 # ---------------------------------------------------------------- pausa / ajustes
 func _construir_pausa() -> void:
 	_panel_pausa = _pantalla_completa()
-	var panel := _panel(_panel_pausa, Rect2(0.28, 0.12, 0.44, 0.76))
+	var panel := _panel(_panel_pausa, Rect2(0.31, 0.14, 0.38, 0.72))
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 14)
 	panel.add_child(caja)
-	caja.add_child(_etiqueta("⏸ Pausa", 40, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
-	caja.add_child(_etiqueta("Volumen", 24))
+	caja.add_child(_etiqueta("⏸ Pausa", 32, COLOR_AMBAR, HORIZONTAL_ALIGNMENT_CENTER))
+	caja.add_child(_etiqueta("Volumen", 20))
 	_slider_volumen = HSlider.new()
 	_slider_volumen.min_value = 0.0
 	_slider_volumen.max_value = 1.0
 	_slider_volumen.step = 0.05
 	_slider_volumen.value = 0.8
-	_slider_volumen.custom_minimum_size = Vector2(0, 44)
+	_slider_volumen.custom_minimum_size = Vector2(0, 38)
 	_slider_volumen.value_changed.connect(
 		func(valor: float) -> void: volumen_cambiado.emit(valor))
 	caja.add_child(_slider_volumen)
 	_check_silencio = CheckBox.new()
 	_check_silencio.text = "Silencio"
-	_check_silencio.add_theme_font_size_override("font_size", 26)
+	_check_silencio.add_theme_font_size_override("font_size", 22)
 	_check_silencio.toggled.connect(
 		func(valor: bool) -> void: silencio_cambiado.emit(valor))
 	caja.add_child(_check_silencio)
-	var boton_ayuda := _boton("Cómo jugar", 26)
+	var boton_ayuda := _boton("Cómo jugar", 22)
 	boton_ayuda.pressed.connect(func() -> void: _ayuda.visible = true)
 	caja.add_child(boton_ayuda)
-	var boton_borrar := _boton("Borrar partida…", 26)
+	var boton_borrar := _boton("Borrar partida…", 22)
 	boton_borrar.pressed.connect(func() -> void: _dialogo_confirmar.popup_centered())
 	caja.add_child(boton_borrar)
-	var boton_seguir := _boton("▶ Seguir jugando", 28, true)
+	var boton_seguir := _boton("▶ Seguir jugando", 24, true)
 	boton_seguir.pressed.connect(func() -> void: cerrar_paneles())
 	caja.add_child(boton_seguir)
 
@@ -657,15 +666,15 @@ func fijar_ajustes(volumen: float, silencio: bool) -> void:
 # ---------------------------------------------------------------- offline
 func _construir_offline() -> void:
 	_panel_offline = _pantalla_completa()
-	var panel := _panel(_panel_offline, Rect2(0.26, 0.28, 0.48, 0.44))
+	var panel := _panel(_panel_offline, Rect2(0.29, 0.30, 0.42, 0.40))
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 14)
 	panel.add_child(caja)
-	caja.add_child(_etiqueta("✦ Mientras no estabas…", 34, COLOR_AMBAR,
+	caja.add_child(_etiqueta("✦ Mientras no estabas…", 28, COLOR_AMBAR,
 		HORIZONTAL_ALIGNMENT_CENTER))
-	_etiqueta_offline = _ajustar(_etiqueta("", 26, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
+	_etiqueta_offline = _ajustar(_etiqueta("", 22, COLOR_TEXTO, HORIZONTAL_ALIGNMENT_CENTER))
 	caja.add_child(_etiqueta_offline)
-	var boton := _boton("¡Genial!", 28, true)
+	var boton := _boton("¡Genial!", 24, true)
 	boton.pressed.connect(func() -> void: cerrar_paneles())
 	caja.add_child(boton)
 

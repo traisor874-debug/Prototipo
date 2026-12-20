@@ -20,10 +20,15 @@ const TINTES_ZONA := [
 	Color(0.30, 0.13, 0.10),  # Hongos/Magma: naranja quemado
 ]
 const FONDOS_ZONA := [
-	[Color(0.16, 0.30, 0.26), Color(0.05, 0.12, 0.13)],
-	[Color(0.26, 0.17, 0.48), Color(0.09, 0.05, 0.20)],
-	[Color(0.09, 0.36, 0.44), Color(0.03, 0.14, 0.20)],
-	[Color(0.42, 0.17, 0.11), Color(0.17, 0.06, 0.05)],
+	[Color(0.075, 0.16, 0.145), Color(0.020, 0.055, 0.055)],
+	[Color(0.13, 0.08, 0.27), Color(0.035, 0.020, 0.095)],
+	[Color(0.035, 0.17, 0.20), Color(0.010, 0.060, 0.080)],
+	[Color(0.22, 0.10, 0.055), Color(0.070, 0.028, 0.018)],
+]
+# Brillo en las grietas de la pared lejana por zona (cristal/magma brillan).
+const BRILLO_GRIETA := [
+	Color(0.10, 0.22, 0.16), Color(0.42, 0.22, 0.85),
+	Color(0.10, 0.45, 0.48), Color(0.95, 0.38, 0.10),
 ]
 const RELIQUIAS := [
 	{"id": "moneda_raiz", "nombre": "Moneda de Raíz", "efecto": "+25% al vender botín"},
@@ -109,7 +114,7 @@ func _cartel(padre: Node3D, texto: String, posicion: Vector3,
 	var etiqueta := Label3D.new()
 	etiqueta.text = texto
 	etiqueta.font_size = tamano
-	etiqueta.pixel_size = 0.008
+	etiqueta.pixel_size = 0.0052
 	etiqueta.modulate = color
 	etiqueta.outline_size = 10
 	etiqueta.outline_modulate = Color(0, 0, 0, 0.85)
@@ -123,9 +128,18 @@ func _cartel(padre: Node3D, texto: String, posicion: Vector3,
 func _plataforma(padre: Node3D, centro_x: float, y: float, ancho: float,
 		zona: int, registrar: bool = true) -> void:
 	var modelo := _modelo(padre, "plataforma", Vector3(centro_x, y, 0),
-		Vector3(ancho / 4.0, 1.0, 1.25))
+		Vector3(ancho / 4.0, 1.3, 1.2))
 	modelo.rotation.y = PI if rng.randf() < 0.5 else 0.0
+	var factores := [Color(0.50, 0.53, 0.48), Color(0.47, 0.45, 0.55),
+		Color(0.45, 0.52, 0.52), Color(0.54, 0.47, 0.42)]
+	_tintar_suave(modelo, factores[zona])
 	_colision(padre, Vector3(centro_x, y - 0.45, 0), Vector3(ancho, 0.9, 2.6), true)
+	for i in 3:
+		var fragmento := _modelo(padre, "roca",
+			Vector3(centro_x + rng.randf_range(-ancho * 0.42, ancho * 0.42),
+				y - rng.randf_range(0.7, 1.5), 0.95),
+			Vector3(1.2, 0.8, 0.7) * rng.randf_range(0.7, 1.15), rng.randf() * TAU)
+		_tintar_suave(fragmento, factores[zona].darkened(0.15))
 	if registrar:
 		datos["plataformas"].append({"x": centro_x, "y": y, "ancho": ancho, "zona": zona})
 
@@ -142,7 +156,7 @@ func _cuerda(padre: Node3D, x: float, y_arriba: float, y_abajo: float) -> void:
 
 func _veta(padre: Node3D, posicion: Vector3, mineral: String, zona: int) -> void:
 	var modelo := _modelo(padre, "veta", posicion,
-		Vector3.ONE * rng.randf_range(0.95, 1.25),
+		Vector3.ONE * rng.randf_range(1.1, 1.35),
 		PI if rng.randf() < 0.5 else 0.0)
 	var color := EconomiaScript.color_mineral(mineral)
 	var nodo_mineral := Cargador.buscar(modelo, "Mineral")
@@ -215,71 +229,93 @@ func _prop_pulsante(padre: Node3D, nombre: String, posicion: Vector3,
 
 # ---------------------------------------------------------------- fondo y parallax
 func _fondos(padre: Node3D) -> void:
+	# Pared lejana de la sima: shader de roca con estratos y grietas,
+	# teñido por zona, con fundido en los bordes para no ver bandas.
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+render_mode unshaded, cull_disabled, depth_draw_never;
 uniform vec4 arriba : source_color;
 uniform vec4 abajo : source_color;
+uniform vec4 brillo : source_color;
+uniform float semilla = 0.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ruido(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+		mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	float v = 0.0; float a = 0.55;
+	for (int i = 0; i < 4; i++) { v += a * ruido(p); p *= 2.13; a *= 0.5; }
+	return v;
+}
 void fragment() {
-	ALBEDO = mix(abajo.rgb, arriba.rgb, UV.y);
+	vec2 uv = UV;
+	vec2 p = vec2(uv.x * 9.0 + semilla, uv.y * 7.0);
+	float roca = fbm(p);
+	float estratos = sin((uv.y * 26.0 + roca * 3.2) * 3.14159) * 0.5 + 0.5;
+	float grieta = smoothstep(0.035, 0.0, abs(fbm(p * 1.7 + 4.7) - 0.52));
+	vec3 color = mix(abajo.rgb, arriba.rgb, uv.y);
+	color *= 0.55 + roca * 0.75;
+	color *= 0.82 + estratos * 0.30;
+	color = mix(color, color * 0.35, grieta * 0.8);
+	color += brillo.rgb * grieta * 0.35;
+	float vineta = smoothstep(0.0, 0.35, uv.x) * smoothstep(1.0, 0.65, uv.x);
+	color *= 0.45 + vineta * 0.75;
+	ALBEDO = color;
+	ALPHA = smoothstep(0.0, 0.10, uv.y) * smoothstep(1.0, 0.90, uv.y);
 }
 """
-	var limites := [[8.0, -50.0], [-50.0, -110.0], [-110.0, -170.0], [-170.0, -238.0]]
+	var limites := [[14.0, -56.0], [-44.0, -116.0], [-104.0, -176.0], [-164.0, -240.0]]
 	for zona in 4:
 		var y_arriba: float = limites[zona][0]
 		var y_abajo: float = limites[zona][1]
-		var alto := y_arriba - y_abajo
 		var plano := MeshInstance3D.new()
 		var quad := QuadMesh.new()
-		quad.size = Vector2(110, alto)
+		quad.size = Vector2(120, y_arriba - y_abajo)
 		plano.mesh = quad
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		mat.set_shader_parameter("arriba", FONDOS_ZONA[zona][0])
 		mat.set_shader_parameter("abajo", FONDOS_ZONA[zona][1])
+		mat.set_shader_parameter("brillo", BRILLO_GRIETA[zona])
+		mat.set_shader_parameter("semilla", float(zona) * 13.7)
 		plano.material_override = mat
-		plano.position = Vector3(0, (y_arriba + y_abajo) * 0.5, -30)
+		plano.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		plano.position = Vector3(0, (y_arriba + y_abajo) * 0.5, -27 + zona * 0.4)
 		padre.add_child(plano)
 
-	# Siluetas en tres capas (la perspectiva de la cámara crea el parallax).
-	var capas := [
-		{"z": -24.0, "oscuro": 0.26, "escala": 2.5, "paso": 9.0},
-		{"z": -15.0, "oscuro": 0.38, "escala": 1.8, "paso": 7.0},
-		{"z": -8.0, "oscuro": 0.52, "escala": 1.15, "paso": 6.5},
-	]
-	for capa in capas:
-		var y := 4.0
-		while y > -232.0:
-			var zona := EconomiaScript.zona_de_profundidad(-y)
-			var color: Color = TINTES_ZONA[zona] * float(capa["oscuro"])
-			var x := -26.0 + rng.randf() * 8.0
-			while x < 28.0:
-				if rng.randf() < 0.72:
-					var roca := _modelo(padre, "roca",
-						Vector3(x, y + rng.randf_range(-1.5, 1.5), float(capa["z"])),
-						Vector3(1.0, 0.62, 1.0) * float(capa["escala"]) * rng.randf_range(0.8, 1.7),
-						rng.randf() * TAU)
-					_tintar(roca, color, 0.0)
-					_sin_sombra(roca)
-				x += float(capa["paso"]) * rng.randf_range(0.8, 1.4)
-			# Estalactitas colgando (conos oscuros).
-			for i in 3:
-				var cono := MeshInstance3D.new()
-				var cilindro := CylinderMesh.new()
-				cilindro.top_radius = rng.randf_range(0.5, 1.1) * float(capa["escala"]) * 0.5
-				cilindro.bottom_radius = 0.02
-				cilindro.height = rng.randf_range(3.0, 6.5) * float(capa["escala"]) * 0.55
-				cono.mesh = cilindro
-				var m := StandardMaterial3D.new()
-				m.albedo_color = color
-				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				cono.material_override = m
-				cono.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				cono.position = Vector3(rng.randf_range(-24, 24),
-					y + rng.randf_range(2.0, 5.0), float(capa["z"]) + 0.5)
-				padre.add_child(cono)
-			y -= rng.randf_range(9.0, 14.0)
+	# Capa media: paredes de cueva esculpidas, silueta oscura con parallax.
+	var y := 6.0
+	var fila := 0
+	while y > -234.0:
+		var zona := EconomiaScript.zona_de_profundidad(-y)
+		var tinte: Color = TINTES_ZONA[zona].lightened(0.55)
+		var desplazamiento := 7.0 if fila % 2 == 0 else -5.0
+		for x in [-13.0 + desplazamiento, 9.0 + desplazamiento]:
+			var pared := _modelo(padre, "pared_cueva",
+				Vector3(x + rng.randf_range(-1.5, 1.5), y, -13.5),
+				Vector3.ONE * rng.randf_range(2.3, 2.8), rng.randf_range(-0.25, 0.25))
+			_tintar_suave(pared, tinte.darkened(0.72))
+			_sin_sombra(pared)
+		# Racimo de estalactitas colgando de un techo lejano.
+		if fila % 2 == 0:
+			var techo := _modelo(padre, "estalactitas",
+				Vector3(rng.randf_range(-14, 14), y + 5.5, -10.5),
+				Vector3.ONE * rng.randf_range(1.5, 2.1), rng.randf() * TAU)
+			_tintar_suave(techo, tinte.darkened(0.55))
+			_sin_sombra(techo)
+		# Silueta lejana ocasional: arco de ruina o repisa fantasma.
+		if fila % 3 == 1:
+			var silueta := _modelo(padre, "ruina" if zona == 2 else "plataforma",
+				Vector3(rng.randf_range(-13, 13), y - 3.0, -17.0),
+				Vector3.ONE * rng.randf_range(1.6, 2.3), rng.randf() * TAU)
+			_tintar_suave(silueta, tinte.darkened(0.78))
+			_sin_sombra(silueta)
+		y -= 13.0
+		fila += 1
 
 func _sin_sombra(raiz: Node) -> void:
 	var pilas: Array = [raiz]
@@ -290,20 +326,45 @@ func _sin_sombra(raiz: Node) -> void:
 		for hijo in nodo.get_children():
 			pilas.append(hijo)
 
+# Multiplica el albedo existente (conserva variación del modelo).
+static func _tintar_suave(raiz: Node, factor: Color) -> void:
+	var pilas: Array = [raiz]
+	while not pilas.is_empty():
+		var nodo: Node = pilas.pop_back()
+		if nodo is MeshInstance3D:
+			var malla := nodo as MeshInstance3D
+			if malla.mesh != null:
+				for superficie in malla.mesh.get_surface_count():
+					var original := malla.get_surface_override_material(superficie)
+					if original == null:
+						original = malla.mesh.surface_get_material(superficie)
+					if original is StandardMaterial3D:
+						var copia: StandardMaterial3D = (original as StandardMaterial3D).duplicate()
+						var c := copia.albedo_color
+						copia.albedo_color = Color(c.r * factor.r * 2.2,
+							c.g * factor.g * 2.2, c.b * factor.b * 2.2, c.a)
+						malla.set_surface_override_material(superficie, copia)
+		for hijo in nodo.get_children():
+			pilas.append(hijo)
+
 func _paredes(padre: Node3D) -> void:
 	_colision(padre, Vector3(-ANCHO_SIMA - 1.0, -115, 0), Vector3(2, 250, 6))
 	_colision(padre, Vector3(ANCHO_SIMA + 1.0, -115, 0), Vector3(2, 250, 6))
 	_colision(padre, Vector3(0, -231.5, 0), Vector3(40, 3, 8))  # fondo de la sima
-	# Paredes visuales de roca a los lados del plano jugable.
+	# Marco de cueva cercano: paredes esculpidas a ambos lados del plano
+	# jugable, ligeramente por detrás, que encuadran la sima.
 	for lado in [-1.0, 1.0]:
-		var y := 2.0
-		while y > -230.0:
+		var y := 4.0
+		var fila := 0
+		while y > -232.0:
 			var zona := EconomiaScript.zona_de_profundidad(-y)
-			var roca := _modelo(padre, "roca",
-				Vector3(lado * (ANCHO_SIMA + 1.6), y, rng.randf_range(-2.5, -0.5)),
-				Vector3.ONE * rng.randf_range(2.2, 3.4), rng.randf() * TAU)
-			_tintar(roca, TINTES_ZONA[zona].lightened(0.25), 0.0)
-			y -= rng.randf_range(3.5, 5.5)
+			var pared := _modelo(padre, "pared_cueva",
+				Vector3(lado * (ANCHO_SIMA + 4.6), y, -3.6),
+				Vector3.ONE * rng.randf_range(1.5, 1.75),
+				lado * rng.randf_range(0.3, 0.5))
+			_tintar_suave(pared, TINTES_ZONA[zona].lightened(0.18))
+			y -= 11.0
+			fila += 1
 
 # ---------------------------------------------------------------- superficie y repisas
 func _superficie(padre: Node3D) -> void:
@@ -382,27 +443,72 @@ func _decorar_repisa(padre: Node3D, centro: float, y: float, ancho: float,
 		match zona:
 			0:
 				if rng.randf() < 0.55:
-					_modelo(padre, "planta", pos, Vector3.ONE * rng.randf_range(0.8, 1.3), rng.randf() * TAU)
+					_modelo(padre, "planta", pos, Vector3.ONE * rng.randf_range(1.05, 1.65), rng.randf() * TAU)
 				else:
-					_modelo(padre, "roca", pos, Vector3.ONE * rng.randf_range(0.6, 1.1), rng.randf() * TAU)
+					_modelo(padre, "roca", pos, Vector3.ONE * rng.randf_range(0.85, 1.45), rng.randf() * TAU)
 			1:
-				_prop_pulsante(padre, "cristal", pos, rng.randf_range(0.7, 1.5),
+				_prop_pulsante(padre, "cristal", pos, rng.randf_range(0.95, 1.9),
 					Color(0.62, 0.35, 1.0), 0.85)
 			2:
 				if rng.randf() < 0.45:
 					_modelo(padre, "ruina", pos + Vector3(0, 0, -0.5),
-						Vector3.ONE * rng.randf_range(0.8, 1.25), rng.randf_range(-0.2, 0.2))
+						Vector3.ONE * rng.randf_range(1.05, 1.6), rng.randf_range(-0.2, 0.2))
 				elif rng.randf() < 0.5:
-					_prop_pulsante(padre, "cristal", pos, rng.randf_range(0.6, 1.1),
+					_prop_pulsante(padre, "cristal", pos, rng.randf_range(0.85, 1.45),
 						Color(0.25, 0.9, 0.8), 0.7)
 				else:
-					_modelo(padre, "planta", pos, Vector3.ONE * rng.randf_range(0.8, 1.2), rng.randf() * TAU)
+					_modelo(padre, "planta", pos, Vector3.ONE * rng.randf_range(1.05, 1.55), rng.randf() * TAU)
 			3:
 				if rng.randf() < 0.6:
-					_prop_pulsante(padre, "hongo", pos, rng.randf_range(0.8, 1.6),
+					_prop_pulsante(padre, "hongo", pos, rng.randf_range(1.05, 2.0),
 						Color(0.35, 0.95, 0.65), 0.8)
 				else:
-					_modelo(padre, "roca", pos, Vector3.ONE * rng.randf_range(0.7, 1.2), rng.randf() * TAU)
+					_modelo(padre, "roca", pos, Vector3.ONE * rng.randf_range(0.95, 1.55), rng.randf() * TAU)
+	# Detalle de suelo: guijarros, matas y fragmentos según la zona.
+	for i in rng.randi_range(3, 5):
+		var xd := rng.randf_range(x_min, x_max)
+		var posd := Vector3(xd, y, rng.randf_range(-0.9, 0.55))
+		if zona == 0 or zona == 2:
+			if rng.randf() < 0.5:
+				_modelo(padre, "planta", posd, Vector3.ONE * rng.randf_range(0.45, 0.75), rng.randf() * TAU)
+			else:
+				var guijarro := _modelo(padre, "roca", posd,
+					Vector3(1.0, 0.45, 1.0) * rng.randf_range(0.35, 0.6), rng.randf() * TAU)
+				_tintar_suave(guijarro, Color(0.45, 0.48, 0.45))
+		elif zona == 1:
+			_prop_pulsante(padre, "cristal", posd, rng.randf_range(0.35, 0.65),
+				Color(0.62, 0.35, 1.0), 0.9)
+		else:
+			if rng.randf() < 0.55:
+				_prop_pulsante(padre, "hongo", posd, rng.randf_range(0.4, 0.75),
+					Color(0.35, 0.95, 0.65), 0.85)
+			else:
+				var guijarro := _modelo(padre, "roca", posd,
+					Vector3(1.0, 0.45, 1.0) * rng.randf_range(0.35, 0.6), rng.randf() * TAU)
+				_tintar_suave(guijarro, Color(0.5, 0.42, 0.38))
+	# Farol colgante ocasional bajo el borde de la repisa (guía visual).
+	if fila % 2 == 0 and not es_especial:
+		var xf := rng.randf_range(x_min + 1.0, x_max - 1.0)
+		var farol := MeshInstance3D.new()
+		var esfera := SphereMesh.new()
+		esfera.radius = 0.16
+		esfera.height = 0.34
+		esfera.radial_segments = 12
+		esfera.rings = 8
+		farol.mesh = esfera
+		farol.material_override = _material(Color(1.0, 0.72, 0.35), 1.6)
+		farol.position = Vector3(xf, y - 1.15, 0.9)
+		padre.add_child(farol)
+		var cordon := MeshInstance3D.new()
+		var cilindro := CylinderMesh.new()
+		cilindro.top_radius = 0.02
+		cilindro.bottom_radius = 0.02
+		cilindro.height = 0.85
+		cordon.mesh = cilindro
+		cordon.material_override = _material(Color(0.16, 0.12, 0.09))
+		cordon.position = Vector3(xf, y - 0.55, 0.9)
+		padre.add_child(cordon)
+
 	# Peligros de zona.
 	if zona == 2 and fila % 3 == 0 and not es_especial:
 		_charco_agua(padre, rng.randf_range(x_min + 1.5, x_max - 1.5), y)
@@ -466,7 +572,7 @@ func _campamentos(padre: Node3D) -> void:
 	for indice in sitios.size():
 		var zona: int = sitios[indice][0]
 		var pos: Vector3 = sitios[indice][1]
-		var modelo := _modelo(padre, "campamento", pos, Vector3.ONE * 1.15)
+		var modelo := _modelo(padre, "campamento", pos, Vector3.ONE * 1.45)
 		if pos.x > 0.0:
 			modelo.rotation.y = PI  # mirar hacia el centro de la sima
 		# Luz cálida de fogata + partículas.
@@ -602,7 +708,7 @@ func _enemigos(padre: Node3D) -> void:
 	]
 	for sitio in murcielagos:
 		var pos := Vector3(sitio[0], sitio[1], 0)
-		var modelo := _modelo(padre, "murcielago", pos, Vector3.ONE * 1.05)
+		var modelo := _modelo(padre, "murcielago", pos, Vector3.ONE * 1.55)
 		datos["enemigos"].append({"tipo": "murcielago", "nodo": modelo,
 			"hogar": pos, "posicion": pos, "fase": rng.randf() * TAU,
 			"estado": "ronda", "temporizador": 0.0, "velocidad": Vector3.ZERO,
@@ -618,7 +724,7 @@ func _enemigos(padre: Node3D) -> void:
 		var y: float = sitio[0]
 		var centro: float = sitio[1]
 		var pos := Vector3(centro, y, 0.15)
-		var modelo := _modelo(padre, "cangrejo", pos, Vector3.ONE * 1.1)
+		var modelo := _modelo(padre, "cangrejo", pos, Vector3.ONE * 1.3)
 		datos["enemigos"].append({"tipo": "cangrejo", "nodo": modelo,
 			"hogar": pos, "posicion": pos, "fase": rng.randf() * TAU,
 			"direccion": 1.0 if rng.randf() < 0.5 else -1.0,
@@ -671,14 +777,7 @@ func _particulas_zonas(padre: Node3D) -> void:
 			particulas.process_material = proceso
 			particulas.draw_pass_1 = _quad_particula(float(ambientes[zona]["tamano"]), c)
 			padre.add_child(particulas)
-	# Río subterráneo al fondo de la zona 3 + cascadas.
-	var rio := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(36, 4.2)
-	rio.mesh = quad
-	rio.material_override = _material_agua()
-	rio.position = Vector3(0, -167.5, -5.5)
-	padre.add_child(rio)
+	# Cascadas del río al fondo de la zona 3.
 	for x_cascada in [-10.5, 9.0]:
 		var cascada := MeshInstance3D.new()
 		var quad_c := QuadMesh.new()

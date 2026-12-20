@@ -45,5 +45,40 @@ func _ejecutar() -> void:
 	main.ui.abrir_tienda(main.estado)
 	await _esperar(15)
 	await _capturar("tienda")
+
+	# Primeros planos de verificación: explorador (reposo/correr/minar) y fauna.
+	main.ui.cerrar_paneles()
+	main._teletransportar_a_campamento(0)
+	main.jugador.global_position = Vector3(3.2, 0.15, 0)
+	main.en_pausa = true
+	var base: Vector3 = main.jugador.global_position
+	main.camara.position = base + Vector3(0.4, 1.15, 4.6)
+	for i in 20:
+		main.animador.actualizar(1.0 / 30.0, {"velocidad_x": 0.0, "en_suelo": true})
+	await _esperar(4)
+	await _capturar("explorador_reposo")
+	for i in 14:
+		main.animador.actualizar(1.0 / 30.0, {"velocidad_x": 4.2, "en_suelo": true})
+	await _esperar(4)
+	await _capturar("explorador_correr")
+	main.animador.iniciar_golpe(0.45)
+	for i in 9:
+		main.animador.actualizar(1.0 / 30.0, {"velocidad_x": 0.0, "en_suelo": true})
+	await _esperar(4)
+	await _capturar("explorador_minar")
+	# Murciélago y cangrejo a escala de juego.
+	var murcielago: Dictionary = main.mundo["enemigos"][0]
+	var pos_m: Vector3 = (murcielago["nodo"] as Node3D).global_position
+	main.camara.position = pos_m + Vector3(0, 0.4, 6.5)
+	await _esperar(6)
+	await _capturar("murcielago")
+	for enemigo in main.mundo["enemigos"]:
+		if enemigo["tipo"] == "cangrejo":
+			var pos_c: Vector3 = (enemigo["nodo"] as Node3D).global_position
+			main.camara.position = pos_c + Vector3(0, 1.0, 6.5)
+			break
+	await _esperar(6)
+	await _capturar("cangrejo")
+	main.en_pausa = false
 	print("CAPTURAS_OK")
 	quit(0)

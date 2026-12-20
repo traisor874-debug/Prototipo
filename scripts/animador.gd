@@ -128,7 +128,7 @@ func actualizar(dt: float, estado: Dictionary) -> void:
 	elif velocidad > 0.25:
 		# Caminar/correr: balanceo de brazos y piernas en contrafase + bob.
 		_fase_paso += dt * (6.0 + velocidad * 1.15)
-		var amplitud := 0.45 + corriendo * 0.45
+		var amplitud := 0.30 + corriendo * 0.28
 		var s := sin(_fase_paso)
 		muslo_l = s * amplitud
 		muslo_r = -s * amplitud
@@ -201,7 +201,7 @@ func actualizar(dt: float, estado: Dictionary) -> void:
 	if cadera != null:
 		cadera.position = _base_pos["Cadera"] + Vector3(0, cadera_y, 0)
 	if raiz != null:
-		raiz.scale = Vector3(2.0 - squash, squash, 1.0) * 0.5 + Vector3(0.5, 0.0, 0.5)
+		raiz.scale = (Vector3(2.0 - squash, squash, 1.0) * 0.5 + Vector3(0.5, 0.0, 0.5)) * 2.05
 
 static func _suavizar(t: float) -> float:
 	t = clampf(t, 0.0, 1.0)
